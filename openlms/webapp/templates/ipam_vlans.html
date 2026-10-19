@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% set nav = "ipam" %}
+{% block title %}VLANs — OpenLMS{% endblock %}
+{% block page_title %}VLAN Inventory{% endblock %}
+{% block page_actions %}
+  <a class="btn" href="/ipam">← Back to IPAM</a>
+{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>VLANs ({{ vlans|length }})</h2>
+  <p class="muted small">Aggregated from ARP tables, interface VLAN assignments, and routing-table SVI interfaces.</p>
+  <table><caption class="sr-only">VLANs</caption>
+    <thead>
+      <tr>
+        <th>VLAN</th><th>Name</th><th>Hosts</th><th>MACs</th>
+        <th>Devices</th><th>Subnets</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for v in vlans %}
+      <tr>
+        <td><span class="badge badge-info">{{ v.vlan }}</span></td>
+        <td>{{ v.name or '—' }}</td>
+        <td>{{ v.hosts }}</td>
+        <td>{{ v.macs }}</td>
+        <td class="muted small">{{ v.devices|join(', ') if v.devices else '—' }} ({{ v.device_count }})</td>
+        <td>
+          {% for s in v.subnets %}
+            <a href="/ipam/subnet/{{ s }}" class="mono">{{ s }}</a>{% if not loop.last %}, {% endif %}
+          {% else %}—{% endfor %}
+        </td>
+      </tr>
+    {% endfor %}
+<tr><td colspan="6"><div class="empty-state"><div class="empty-title">No VLAN data yet — run User tracking collection first.</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% set nav = "tracking" %}
+{% block title %}User Tracking — OpenLMS{% endblock %}
+{% block page_title %}User Tracking{% endblock %}
+{% block page_actions %}
+<form class="inline" method="get" action="/tracking">
+  <input name="q" aria-label="Search tracking" value="{{ q }}" placeholder="MAC, IP, or hostname…">
+  <button class="btn btn-primary">Search</button>
+  {% if q %}<a class="btn btn-ghost" href="/tracking">Clear</a>{% endif %}
+</form>
+{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>{% if q %}Results for “{{ q }}” ({{ entries|length }}){% else %}Active endpoints ({{ entries|length }}){% endif %}</h2>
+  <p class="muted small">Search a MAC (e.g. <span class="mono">0050.56</span>), an IP (e.g. <span class="mono">10.10.0.101</span>) — results show the exact switch and port where each endpoint is learned, with the port description.</p>
+  <table><caption class="sr-only">User tracking sessions</caption>
+    <thead><tr>
+      <th>MAC</th><th>IP</th><th>Hostname</th><th>VLAN</th><th>Switch</th><th>Port</th>
+      <th>Port description</th><th>Site</th>
+    </tr></thead>
+    <tbody>
+    {% for e in entries %}
+      <tr>
+        <td class="mono">{{ e.mac }}</td>
+        <td class="mono">{{ e.ip or '—' }}</td>
+        <td class="muted">{{ e.hostname or '' }}</td>
+        <td>{{ e.vlan if e.vlan is not none else '—' }}</td>
+        <td><a href="/devices/{{ e.device_id }}">{{ e.device }}</a></td>
+        <td>
+          {% if e.device and e.port %}
+            <a href="/tracking/port/{{ e.device }}/{{ e.port }}" class="mono">{{ e.port }}</a>
+          {% else %}—{% endif %}
+        </td>
+        <td class="muted">{{ e.port_description or '—' }}</td>
+        <td>{{ e.site or '—' }}</td>
+      </tr>
+    {% endfor %}
+<tr><td colspan="7"><div class="empty-state"><div class="empty-title">{% if q %}No endpoints match “{{ q }}”.{% else %}No endpoints learned yet — run the User tracking job or wait for its schedule.{% endif %}</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <h2>MAC moves (roaming / possible spoofing)</h2>
+  <table><caption class="sr-only">Session history</caption>
+    <thead><tr><th>Time</th><th>MAC</th><th>VLAN</th><th>IP</th><th>From</th><th>To</th></tr></thead>
+    <tbody>
+    {% for m in moves %}
+      <tr>
+        <td class="muted small">{{ m.occurred_at[:19].replace('T', ' ') }}</td>
+        <td class="mono">{{ m.mac }}</td>
+        <td>{{ m.vlan or '—' }}</td>
+        <td class="mono">{{ m.ip or '—' }}</td>
+        <td class="mono">{{ m.from_device or '' }} {{ m.from_port or '' }}</td>
+        <td class="mono">{{ m.to_device or '' }} {{ m.to_port or '' }}</td>
+      </tr>
+    {% endfor %}
+<tr><td colspan="6"><div class="empty-state"><div class="empty-title">No MAC moves observed.</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,956 @@
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi_csrf_protect import CsrfProtect
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from collections import defaultdict
+import hashlib
+import time
+from pathlib import Path
+
+from ..db import (
+    Alert, ComplianceRule, ConfigVersion, Device, Job, JobRun, SessionLocal,
+    SyslogMessage, TopologyEvent, User, StpInstance, Credential, utcnow,
+)
+from ..security import verify_password
+from ..services import alerts as alertsvc
+from ..services import backup, compliance, discovery, reports, topology
+from ..services import board
+from ..services.jobs import run_job, scheduler
+from .app import templates, current_user, login_required, HTTPExceptionRedirect
+
+router = APIRouter()
+limiter = Limiter(key_func=get_remote_address)
+
+_WEBAPP_DIR = Path(__file__).resolve().parent
+
+
+def compute_app_revision(
+    static_dir: Path | None = None, base_html: Path | None = None
+) -> str:
+    """Fingerprint of assets the soft refresh cannot swap into an open tab
+    (static files live in <head>/end of body; base.html head-level markup).
+    A change means open tabs need a full reload to pick up new CSS/JS."""
+    static_dir = static_dir if static_dir is not None else _WEBAPP_DIR / "static"
+    base_html = base_html if base_html is not None else (
+        _WEBAPP_DIR / "templates" / "base.html"
+    )
+    h = hashlib.sha1()
+    if static_dir.is_dir():
+        for path in sorted(static_dir.iterdir()):
+            if path.is_file():
+                st = path.stat()
+                h.update(f"{path.name}:{st.st_mtime_ns}:{st.st_size}\n".encode())
+    if base_html.is_file():
+        st = base_html.stat()
+        h.update(f"base.html:{st.st_mtime_ns}:{st.st_size}\n".encode())
+    return h.hexdigest()[:12]
+
+
+def get_csrf_tokens(request: Request):
+    """Generate CSRF token and signed token for the request."""
+    csrf_protect = CsrfProtect()
+    token, signed_token = csrf_protect.generate_csrf_tokens()
+    return token, signed_token
+
+
+def render(request: Request, template: str, context: dict, user: User | None = None):
+    context.setdefault("request", request)
+    context.setdefault("user", user)
+    context.setdefault("version", "1.0.0")
+    context.setdefault("app_revision", compute_app_revision())
+    token, signed_token = get_csrf_tokens(request)
+    context.setdefault("csrf_token", token)
+    if "auto_refresh_seconds" not in context:
+        try:
+            from ..services import settings as settings_svc
+            context["auto_refresh_seconds"] = settings_svc.get_setting_int(
+                "ui.auto_refresh_seconds", 30
+            )
+        except Exception:
+            context["auto_refresh_seconds"] = 30
+    if "active_nav_count" not in context:
+        try:
+            with SessionLocal() as session:
+                context["active_nav_count"] = (
+                    session.query(Alert).filter(Alert.status == "active").count()
+                )
+        except Exception:
+            context["active_nav_count"] = 0
+    response = templates.TemplateResponse(request, template, context)
+    csrf_protect = CsrfProtect()
+    csrf_protect.set_csrf_cookie(signed_token, response)
+    return response
+
+
+# --------------------------------------------------------------------------- #
+# auth pages
+# --------------------------------------------------------------------------- #
+
+@router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    if current_user(request):
+        return RedirectResponse("/", status_code=303)
+    return render(request, "login.html", {})
+
+
+# In-memory store for progressive lockout (resets on server restart)
+_failed_attempts = defaultdict(lambda: {"count": 0, "first_attempt": 0, "locked_until": 0})
+
+def _check_rate_limit(ip: str) -> tuple[bool, int]:
+    """Check if IP is rate limited. Returns (allowed, seconds_until_retry)."""
+    now = time.time()
+    data = _failed_attempts[ip]
+    
+    # Clean expired locks
+    if data["locked_until"] and now > data["locked_until"]:
+        data["count"] = 0
+        data["locked_until"] = 0
+        data["first_attempt"] = 0
+    
+    if data["locked_until"] and now < data["locked_until"]:
+        return False, int(data["locked_until"] - now)
+    
+    return True, 0
+
+def _record_failed_attempt(ip: str):
+    """Record a failed attempt and apply progressive lockout."""
+    now = time.time()
+    data = _failed_attempts[ip]
+    
+    if data["first_attempt"] == 0:
+        data["first_attempt"] = now
+    
+    data["count"] += 1
+    
+    # Progressive lockout: 5 attempts -> 5 min, 10 -> 15 min, 20 -> 60 min
+    if data["count"] >= 20:
+        data["locked_until"] = time.time() + 3600  # 1 hour
+    elif data["count"] >= 10:
+        data["locked_until"] = time.time() + 900   # 15 min
+    elif data["count"] >= 5:
+        data["locked_until"] = time.time() + 300   # 5 min
+
+@router.post("/login")
+@limiter.limit("10/minute")
+def login_submit(request: Request, username: str = Form(...), password: str = Form(...)):
+    client_ip = get_remote_address(request)
+    
+    # Check progressive rate limit
+    allowed, retry_after = _check_rate_limit(client_ip)
+    if not allowed:
+        return templates.TemplateResponse(
+            request, "login.html",
+            {"error": f"Too many failed attempts. Try again in {retry_after} seconds."},
+            status_code=429,
+        )
+    
+    with SessionLocal() as session:
+        user = session.query(User).filter_by(username=username, active=True).first()
+        if not user or not verify_password(password, user.password_hash):
+            _record_failed_attempt(client_ip)
+            return templates.TemplateResponse(
+                request, "login.html",
+                {"error": "Invalid username or password"},
+                status_code=401,
+            )
+        # Success - reset failed attempts for this IP
+        if client_ip in _failed_attempts:
+            del _failed_attempts[client_ip]
+        user.last_login = utcnow()
+        session.commit()
+    request.session["user"] = username
+    return RedirectResponse("/", status_code=303)
+
+
+@router.get("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", status_code=303)
+
+
+# --------------------------------------------------------------------------- #
+# dashboard
+# --------------------------------------------------------------------------- #
+
+@router.get("/", response_class=HTMLResponse)
+def dashboard(request: Request):
+    user = login_required(request)
+    with SessionLocal() as session:
+        return render(request, "dashboard.html", {
+            "board": board.build_board_payload(session),
+        }, user)
+
+
+# --------------------------------------------------------------------------- #
+# devices
+# --------------------------------------------------------------------------- #
+
+@router.get("/devices", response_class=HTMLResponse)
+def devices_page(request: Request, sort: str = "name", order: str = "asc"):
+    user = login_required(request)
+    with SessionLocal() as session:
+        # Build sort column
+        sort_col = {
+            "name": Device.name,
+            "ip": Device.mgmt_ip,
+            "model": Device.model,
+            "version": Device.os_version,
+            "status": Device.status,
+            "source": Device.source,
+            "backup": Device.last_backup,
+        }.get(sort, Device.name)
+        
+        if order == "desc":
+            sort_col = sort_col.desc()
+        
+        devices = session.query(Device).order_by(sort_col).all()
+        creds = session.query(Credential).all()
+        return render(request, "devices.html", {
+            "devices": devices, "credentials": creds,
+            "current_sort": sort, "current_order": order,
+        }, user)
+
+
+@router.post("/devices/add")
+def device_add(request: Request, name: str = Form(...), mgmt_ip: str = Form(...),
+              platform: str = Form("ios"), driver: str = Form("telnet"),
+              username: str = Form(...), password: str = Form(...),
+              enable_password: str = Form("")):
+    user = login_required(request)
+    if user.role == "viewer":
+        return RedirectResponse("/devices", status_code=303)
+    from ..security import encrypt_secret as es
+    # Create a per-device credential
+    cred_name = f"device-{mgmt_ip}"
+    with SessionLocal() as session:
+        cred = session.query(Credential).filter_by(name=cred_name).first()
+        if not cred:
+            cred = Credential(
+                name=cred_name, username=username,
+                password_encrypted=es(password),
+                enable_password_encrypted=es(enable_password) if enable_password else None,
+            )
+            session.add(cred)
+            session.commit()
+    discovery.add_device(
+        name=name, mgmt_ip=mgmt_ip, platform=platform,
+        credential_id=cred.id, driver=driver,
+    )
+    return RedirectResponse("/devices", status_code=303)
+
+
+@router.post("/devices/sync-all")
+def devices_sync_all(request: Request):
+    user = login_required(request)
+    if user.role == "viewer":
+        return Response(content="", status_code=403)
+    with SessionLocal() as session:
+        devices = session.query(Device).all()
+        for device in devices:
+            discovery.sync_device_inventory(device.id)
+    return Response(content="", status_code=200)
+
+
+@router.post("/devices/reset-backoff-all")
+def devices_reset_backoff_all(request: Request):
+    user = login_required(request)
+    if user.role == "viewer":
+        return Response(content="", status_code=403)
+    with SessionLocal() as session:
+        session.query(Device).update({
+            Device.consecutive_failures: 0,
+            Device.next_retry_at: None
+        })
+        session.commit()
+    return Response(content="", status_code=200)
+
+
+@router.post("/devices/classify")
+def devices_classify(request: Request):
+    """Force tier re-derivation (auto roles only; manual overrides kept)."""
+    user = login_required(request)
+    if user.role == "viewer":
+        return Response(content="", status_code=403)
+    from ..services.classify import classify_all
+    result = classify_all(force=True)
+    # The NOC board rebuilds its payload on the next auto-refresh (or page
+    # load); role changes are data, not asset revisions.
+    return Response(
+        content=f"classified={result['classified']} "
+                f"manual_kept={result['skipped_manual']} "
+                f"core={result['by_role'].get('core', 0)} "
+                f"distribution={result['by_role'].get('distribution', 0)} "
+                f"edge={result['by_role'].get('edge', 0)} "
+                f"router={result['by_role'].get('router', 0)}",
+        status_code=200,
+    )
+
+
+@router.post("/devices/{device_id}/role")
+def device_update_role(request: Request, device_id: int, role: str = Form("")):
+    """Manual tier override (blank = clear, auto-refills on next classify)."""
+    user = login_required(request)
+    if user.role == "viewer":
+        return Response(content="", status_code=403)
+    from ..services.classify import ROLES
+    with SessionLocal() as session:
+        device = session.get(Device, device_id)
+        if not device:
+            return Response(content="", status_code=404)
+        if role:
+            if role not in ROLES:
+                return Response(content="invalid role", status_code=400)
+            device.role = role
+            device.role_source = "manual"
+        else:
+            device.role = None
+            device.role_source = None
+        session.commit()
+        # Keep the board consistent with the new tier immediately.
+        try:
+            from ..services.classify import classify_all
+            classify_all()
+        except Exception:  # pragma: no cover - never fail the override
+            pass
+        # classify_all() committed via its own session — reload so the
+        # partial shows the post-refill state (blank = auto-refilled role).
+        try:
+            session.refresh(device)
+        except Exception:  # pragma: no cover
+            pass
+        return templates.TemplateResponse(
+            request, "partials/device_role.html",
+            {"device": device, "user": user},
+        )
+
+
+@router.post("/devices/{device_id}/sync")
+def device_sync(request: Request, device_id: int):
+    user = login_required(request)
+    if user.role == "viewer":
+        return Response(content="", status_code=403)
+    discovery.sync_device_inventory(device_id)
+    with SessionLocal() as session:
+        device = session.get(Device, device_id)
+        if not device:
+            return Response(content="", status_code=404)
+        return templates.TemplateResponse(request, "partials/device_row.html", {"d": device})
+
+
+@router.post("/devices/{device_id}/credentials")
+def device_update_credentials(request: Request, device_id: int,
+                              username: str = Form(...), password: str = Form(...),
+                              enable_password: str = Form(""),
+                              driver: str = Form("auto")):
+    user = login_required(request)
+    if user.role == "viewer":
+        return RedirectResponse(f"/devices/{device_id}", status_code=303)
+    from ..security import encrypt_secret as es
+    with SessionLocal() as session:
+        device = session.get(Device, device_id)
+        if not device:
+            return RedirectResponse("/devices", status_code=303)
+        # Update driver
+        if driver in ("auto", "ssh", "telnet"):
+            device.driver = driver
+        # Create or update credential
+        cred_name = f"device-{device_id}"
+        cred = session.query(Credential).filter_by(name=cred_name).first()
+        if cred:
+            cred.username = username
+            cred.password_encrypted = es(password)
+            if enable_password:
+                cred.enable_password_encrypted = es(enable_password)
+        else:
+            cred = Credential(
+                name=cred_name, username=username,
+                password_encrypted=es(password),
+                enable_password_encrypted=es(enable_password) if enable_password else None,
+            )
+            session.add(cred)
+            session.flush()
+        device.credential_id = cred.id
+        session.commit()
+    return RedirectResponse(f"/devices/{device_id}", status_code=303)
+
+
+@router.post("/devices/{device_id}/delete")
+def device_delete(request: Request, device_id: int):
+    user = login_required(request)
+    if user.role != "admin":
+        return Response(content="", status_code=403)
+    with SessionLocal() as session:
+        device = session.get(Device, device_id)
+        if device:
+            session.delete(device)
+            session.commit()
+    return Response(content="", status_code=200)
+
+
+@router.get("/devices/{device_id}", response_class=HTMLResponse)
+def device_detail(request: Request, device_id: int):
+    user = login_required(request)
+    with SessionLocal() as session:
+        device = session.get(Device, device_id)
+        if not device:
+            return RedirectResponse("/devices", status_code=303)
+        versions = (session.query(ConfigVersion)
+                    .filter_by(device_id=device.id)
+                    .order_by(ConfigVersion.version.desc()).limit(20).all())
+        stp = list(device.stp_instances)
+        
+        # Get recent alerts for this device
+        from ..db import Alert
+        alerts = (session.query(Alert)
+                  .filter(Alert.device_id == device.id)
+                  .order_by(Alert.opened_at.desc())
+                  .limit(20).all())
+        
+        return render(request, "device_detail.html", {
+            "device": device, "versions": versions, "stp": stp,
+            "alerts": alerts,
+        }, user)
+
+
+# --------------------------------------------------------------------------- #
+# configs
+# --------------------------------------------------------------------------- #
+
+@router.get("/configs", response_class=HTMLResponse)
+def configs_page(request: Request):
+    user = login_required(request)
+    with SessionLocal() as session:
+        devices = session.query(Device).order_by(Device.name).all()
+        device_options = [(d.id, d.name) for d in devices]
+        selected_id = request.query_params.get("device_id")
+        versions = []
+        selected_name = None
+        if selected_id:
+            versions = (session.query(ConfigVersion)
+                        .filter_by(device_id=int(selected_id))
+                        .order_by(ConfigVersion.version.desc()).limit(50).all())
+            selected_name = next((n for i, n in device_options if i == int(selected_id)), None)
+        return render(request, "configs.html", {
+            "device_options": device_options,
+            "selected_id": selected_id, "selected_name": selected_name,
+            "versions": versions,
+        }, user)
+
+
+@router.get("/configs/diff", response_class=HTMLResponse)
+def diff_page(request: Request):
+    user = login_required(request)
+    a_id = request.query_params.get("a")
+    b_id = request.query_params.get("b")
+    if not a_id or not b_id:
+        return RedirectResponse("/configs", status_code=303)
+    with SessionLocal() as session:
+        a = session.get(ConfigVersion, int(a_id))
+        b = session.get(ConfigVersion, int(b_id))
+        if not a or not b:
+            return RedirectResponse("/configs", status_code=303)
+        device = session.get(Device, a.device_id)
+        diff_text = backup.diff_versions(session, a.id, b.id)
+        return render(request, "diff.html", {
+            "device": device, "a": a, "b": b, "diff_text": diff_text,
+        }, user)
+
+
+@router.get("/configs/view", response_class=HTMLResponse)
+def view_config(request: Request, version_id: int):
+    user = login_required(request)
+    with SessionLocal() as session:
+        v = session.get(ConfigVersion, version_id)
+        if not v:
+            return RedirectResponse("/configs", status_code=303)
+        device = session.get(Device, v.device_id)
+        return render(request, "config_view.html", {
+            "device": device, "v": v,
+            "running_text": v.running_text, "startup_text": v.startup_text,
+        }, user)
+
+
+# --------------------------------------------------------------------------- #
+# topology & STP
+# --------------------------------------------------------------------------- #
+
+def _stp_age(dt, now):
+    """Human age of an STP collect timestamp: ("3h ago", stale>24h)."""
+    if dt is None:
+        return "—", False
+    secs = (now - dt).total_seconds()
+    if secs < 0:
+        secs = 0
+    stale = secs > 86400
+    if secs < 60:
+        return "just now", stale
+    if secs < 3600:
+        return f"{int(secs // 60)}m ago", stale
+    if secs < 86400:
+        return f"{int(secs // 3600)}h ago", stale
+    return f"{int(secs // 86400)}d ago", stale
+
+
+@router.get("/topology", response_class=HTMLResponse)
+def topology_page(request: Request):
+    user = login_required(request)
+    with SessionLocal() as session:
+        events = (session.query(TopologyEvent)
+                  .order_by(TopologyEvent.occurred_at.desc()).limit(100).all())
+        stp_rows = (session.query(StpInstance).all())
+        device_names = {d.id: d.name for d in session.query(Device).all()}
+        root_names = topology.root_mac_names(session, device_names)
+        now = utcnow()
+        stp = []
+        for s in stp_rows:
+            updated_age, stale = _stp_age(s.updated_at, now)
+            stp.append({
+                "device": device_names.get(s.device_id, "?"), "device_id": s.device_id,
+                "vlan": s.vlan, "root_mac": s.root_mac,
+                "root_name": root_names.get(topology._norm_mac(s.root_mac)) if s.root_mac else None,
+                "root_priority": s.root_priority, "root_cost": s.root_cost,
+                "local_priority": s.local_priority, "is_root": s.is_root,
+                "root_port": s.root_port, "topology_changes": s.topology_changes,
+                "updated_age": updated_age, "stale": stale,
+            })
+        # VLAN order, roots first inside each VLAN, then root MAC / device
+        stp.sort(key=lambda r: (r["vlan"], 0 if r["is_root"] else 1,
+                                r["root_mac"] or "", r["device"]))
+        return render(request, "topology.html",
+                      {"events": topology.describe_events(session, events),
+                       "stp": stp}, user)
+
+
+# --------------------------------------------------------------------------- #
+# alerts & syslog
+# --------------------------------------------------------------------------- #
+
+@router.get("/tracking", response_class=HTMLResponse)
+def tracking_page(request: Request, q: str = ""):
+    user = login_required(request)
+    from ..services import tracking as tracking_svc
+    with SessionLocal() as session:
+        if q:
+            result = tracking_svc.search(session, q)
+            entries = result["entries"]
+        else:
+            entries = tracking_svc.active_endpoints(session)
+        moves = tracking_svc.recent_moves(session, limit=25)
+        return render(request, "tracking.html", {
+            "entries": entries, "moves": moves, "q": q,
+        }, user)
+
+
+@router.get("/tracking/port/{device_name}/{port:path}", response_class=HTMLResponse)
+def tracking_port_page(request: Request, device_name: str, port: str):
+    user = login_required(request)
+    from ..services import tracking as tracking_svc
+    with SessionLocal() as session:
+        result = tracking_svc.port_view(session, device_name, port)
+        if "error" in result:
+            return RedirectResponse("/tracking", status_code=303)
+        return render(request, "port_view.html", {"view": result}, user)
+
+
+@router.get("/ipam", response_class=HTMLResponse)
+def ipam_page(request: Request, q: str = ""):
+    user = login_required(request)
+    from ..services import ipam as ipam_svc
+    with SessionLocal() as session:
+        subnets = ipam_svc.derive_subnets(session)
+        duplicates = ipam_svc.find_duplicates(session)
+        results = ipam_svc.search_ips(session, q) if q else []
+        reservations = ipam_svc.list_reservations(session)
+        vlans = ipam_svc.vlan_inventory(session)
+        total_known = sum(s["known_ips"] for s in subnets)
+        return render(request, "ipam.html", {
+            "subnets": subnets, "duplicates": duplicates,
+            "results": results, "q": q,
+            "total_known": total_known,
+            "reservations": reservations,
+            "vlans": vlans,
+            "total_free": sum(s.get("free_ips", 0) for s in subnets),
+        }, user)
+
+
+@router.get("/ipam/vlans", response_class=HTMLResponse)
+def ipam_vlans_page(request: Request):
+    user = login_required(request)
+    from ..services import ipam as ipam_svc
+    with SessionLocal() as session:
+        return render(request, "ipam_vlans.html", {
+            "vlans": ipam_svc.vlan_inventory(session),
+        }, user)
+
+
+@router.get("/ipam/subnet/{cidr:path}", response_class=HTMLResponse)
+def ipam_subnet_page(request: Request, cidr: str):
+    user = login_required(request)
+    from ..services import ipam as ipam_svc
+    with SessionLocal() as session:
+        detail = ipam_svc.subnet_detail(session, cidr)
+        if detail is None:
+            return RedirectResponse("/ipam", status_code=303)
+        grid = ipam_svc.subnet_ips(session, cidr)
+        free = ipam_svc.next_free_ips(session, cidr, count=8)
+        reservations = ipam_svc.list_reservations(session, cidr=cidr)
+        return render(request, "ipam_subnet.html", {
+            "detail": detail, "grid": grid, "free_ips": free,
+            "reservations": reservations,
+        }, user)
+
+
+@router.get("/alerts", response_class=HTMLResponse)
+def alerts_page(
+    request: Request,
+    status: str = "",
+    severity: str = "",
+    device_id: int | None = None,
+    q: str = "",
+):
+    user = login_required(request)
+    from ..services import alerts as alertsvc
+    with SessionLocal() as session:
+        rows = alertsvc.list_alerts(
+            session,
+            status=status or None,
+            severity=severity or None,
+            device_id=device_id,
+            q=q or None,
+            limit=300,
+        )
+        device_names = {d.id: d.name for d in session.query(Device).all()}
+        alerts = [
+            {"obj": a, "device": device_names.get(a.device_id, "—")}
+            for a in rows
+        ]
+        counts = alertsvc.alert_counts(session)
+        devices = session.query(Device).order_by(Device.name).all()
+        filtered = bool(status or severity or device_id or q)
+        return render(request, "alerts.html", {
+            "alerts": alerts,
+            "status": status,
+            "severity": severity,
+            "device_id": device_id,
+            "q": q,
+            "counts": counts,
+            "devices": devices,
+            "filtered": filtered,
+            "active_nav_count": counts["active"],
+        }, user)
+
+
+@router.post("/alerts/{alert_id}/ack")
+def ack_alert(request: Request, alert_id: int):
+    user = login_required(request)
+    with SessionLocal() as session:
+        alertsvc.acknowledge(session, alert_id, user.username)
+        session.commit()
+    # preserve filters after redirect
+    ref = request.headers.get("referer") or "/alerts"
+    from urllib.parse import urlparse, urlunparse
+    parsed = urlparse(ref)
+    if parsed.path.startswith("/alerts"):
+        return RedirectResponse(urlunparse(("", "", parsed.path, parsed.params, parsed.query, "")), status_code=303)
+    return RedirectResponse("/alerts", status_code=303)
+
+
+@router.get("/syslog", response_class=HTMLResponse)
+def syslog_page(
+    request: Request,
+    severity: str = "",
+    device_id: int | None = None,
+    q: str = "",
+    limit: int = 300,
+):
+    user = login_required(request)
+    from ..services import syslog as syslogsvc
+    with SessionLocal() as session:
+        msgs = syslogsvc.list_messages(
+            session,
+            severity=severity or None,
+            device_id=device_id,
+            q=q or None,
+            limit=min(max(limit, 1), 1000),
+        )
+        devices = {d.id: d for d in session.query(Device).all()}
+        device_list = session.query(Device).order_by(Device.name).all()
+        counts = syslogsvc.syslog_counts(session)
+        filtered = bool(severity or device_id or q)
+        return render(request, "syslog.html", {
+            "messages": msgs,
+            "devices": devices,
+            "device_list": device_list,
+            "severity": severity,
+            "device_id": device_id,
+            "q": q,
+            "counts": counts,
+            "filtered": filtered,
+        }, user)
+
+
+# --------------------------------------------------------------------------- #
+# compliance
+# --------------------------------------------------------------------------- #
+
+@router.get("/compliance", response_class=HTMLResponse)
+def compliance_page(request: Request):
+    user = login_required(request)
+    with SessionLocal() as session:
+        rules = session.query(ComplianceRule).all()
+        results = compliance.latest_results(session)
+        return render(request, "compliance.html", {
+            "rules": rules, "results": results,
+        }, user)
+
+
+@router.post("/compliance/rules/add")
+def add_rule(request: Request, name: str = Form(...), pattern: str = Form(...),
+             mode: str = Form("must_contain"), is_regex: str = Form(""),
+             platform: str = Form("")):
+    user = login_required(request)
+    with SessionLocal() as session:
+        session.add(ComplianceRule(
+            name=name, pattern=pattern, mode=mode,
+            is_regex=bool(is_regex), platform=platform or None,
+        ))
+        session.commit()
+    return RedirectResponse("/compliance", status_code=303)
+
+
+@router.post("/compliance/rules/{rule_id}/delete")
+def delete_rule(request: Request, rule_id: int):
+    login_required(request)
+    from ..db import ComplianceRule as R
+    with SessionLocal() as session:
+        rule = session.get(R, rule_id)
+        if rule:
+            session.delete(rule)
+            session.commit()
+    return RedirectResponse("/compliance", status_code=303)
+
+
+@router.post("/compliance/run")
+def run_compliance_now(request: Request):
+    login_required(request)
+    compliance.run_compliance()
+    return RedirectResponse("/compliance", status_code=303)
+
+
+# --------------------------------------------------------------------------- #
+# reports
+# --------------------------------------------------------------------------- #
+
+@router.get("/reports", response_class=HTMLResponse)
+def reports_page(request: Request, type: str = "inventory"):
+    user = login_required(request)
+    types = reports.REPORT_TYPES
+    if type not in types:
+        type = "inventory"
+    result = reports.generate(type)
+    return render(request, "reports.html", {
+        "types": types, "current": type, "result": result,
+    }, user)
+
+
+# --------------------------------------------------------------------------- #
+# jobs
+# --------------------------------------------------------------------------- #
+
+@router.get("/jobs", response_class=HTMLResponse)
+def jobs_page(request: Request):
+    user = login_required(request)
+    with SessionLocal() as session:
+        jobs = session.query(Job).order_by(Job.id).all()
+        job_data = []
+        for j in jobs:
+            last_run = (session.query(JobRun).filter_by(job_id=j.id)
+                        .order_by(JobRun.started_at.desc()).first())
+            job_data.append({"job": j, "last_run": last_run})
+        runs = (session.query(JobRun)
+                .order_by(JobRun.started_at.desc()).limit(25).all())
+        job_names = {j.id: j.name for j in jobs}
+        return render(request, "jobs.html", {
+            "job_data": job_data, "runs": runs, "job_names": job_names,
+        }, user)
+
+
+@router.post("/jobs/{job_id}/run")
+def run_job_now(request: Request, job_id: int):
+    login_required(request)
+    try:
+        run_job(job_id)
+    except ValueError:
+        pass
+    return RedirectResponse("/jobs", status_code=303)
+
+
+@router.post("/jobs/{job_id}/approve")
+def approve_job(request: Request, job_id: int):
+    user = login_required(request)
+    if user.role != "admin":
+        return RedirectResponse("/jobs", status_code=303)
+    from ..db import Job as J
+    with SessionLocal() as session:
+        job = session.get(J, job_id)
+        if job:
+            job.approved = True
+            session.commit()
+    return RedirectResponse("/jobs", status_code=303)
+
+
+# --------------------------------------------------------------------------- #
+# admin
+# --------------------------------------------------------------------------- #
+
+@router.get("/admin", response_class=HTMLResponse)
+def admin_page(request: Request, tab: str = "", updated: str = ""):
+    user = login_required(request)
+    if user.role != "admin":
+        return RedirectResponse("/", status_code=303)
+    from ..services import dns as dns_svc
+    from ..services import settings as settings_svc
+    from .. import config
+    with SessionLocal() as session:
+        users = session.query(User).all()
+        creds = session.query(Credential).all()
+        stats = dns_svc.cache_stats()
+        settings_by_group = settings_svc.get_settings_by_group()
+        updated_count = int(updated) if updated.isdigit() else None
+        return render(request, "admin.html", {
+            "users": users, "creds": creds,
+            "dns_enabled": dns_svc.dns_enabled(),
+            "dns_ttl_min": config.DNS_CACHE_TTL_MINUTES,
+            "dns_neg_ttl_min": max(1, config.DNS_CACHE_TTL_MINUTES // 4),
+            "dns_timeout_s": config.DNS_TIMEOUT_SECONDS,
+            "dns_max_lookups": dns_svc.MAX_LOOKUPS_PER_CALL,
+            "dns_cache_entries": stats["entries"],
+            "settings_groups": settings_by_group,
+            "settings_groups_list": settings_svc.get_groups(),
+            "active_tab": tab or "settings",
+            "updated_count": updated_count,
+        }, user)
+
+
+@router.post("/admin/settings/dns")
+def set_dns_setting(request: Request, enabled: str = Form("")):
+    user = login_required(request)
+    if user.role != "admin":
+        return RedirectResponse("/admin", status_code=303)
+    from ..services import dns as dns_svc
+    dns_svc.set_dns_enabled(enabled == "1")
+    return RedirectResponse("/admin?tab=settings", status_code=303)
+
+
+@router.get("/admin/settings/dns/cache/clear")
+def clear_dns_cache(request: Request):
+    user = login_required(request)
+    if user.role != "admin":
+        return RedirectResponse("/admin", status_code=303)
+    from ..services import dns as dns_svc
+    dns_svc.clear_cache()
+    return RedirectResponse("/admin?tab=settings", status_code=303)
+
+
+@router.post("/admin/settings/update")
+def update_settings(request: Request):
+    """Handle bulk settings update from the admin form."""
+    user = login_required(request)
+    if user.role != "admin":
+        return RedirectResponse("/admin", status_code=303)
+    from ..services import settings as svc
+    import asyncio
+
+    # Read form data
+    asyncio.get_event_loop().run_until_complete(request.form())
+    # Use a thread-safe way to get form data
+    form_data = {}
+    # Re-parse from the raw body
+    from starlette.requests import Request as StarletteRequest
+    body = asyncio.get_event_loop().run_until_complete(request.body())
+    # Parse URL-encoded form body
+    from urllib.parse import parse_qs
+    pairs = parse_qs(body.decode("utf-8"))
+    for key, values in pairs.items():
+        if key.startswith("setting_"):
+            setting_key = key[len("setting_"):]
+            form_data[setting_key] = values[0] if values else ""
+
+    updated = 0
+    for key, value in form_data.items():
+        if key in svc.SETTINGS_REGISTRY:
+            svc.set_setting(key, value)
+            updated += 1
+
+    return RedirectResponse(f"/admin?tab=settings&updated={updated}", status_code=303)
+
+
+@router.post("/admin/users/add")
+def add_user(request: Request, username: str = Form(...), password: str = Form(...),
+             role: str = Form("viewer")):
+    admin = login_required(request)
+    if admin.role != "admin" or role not in ("admin", "operator", "viewer"):
+        return RedirectResponse("/admin", status_code=303)
+    from ..security import hash_password as hp
+    with SessionLocal() as session:
+        if not session.query(User).filter_by(username=username).first():
+            session.add(User(username=username, password_hash=hp(password), role=role))
+            session.commit()
+    return RedirectResponse("/admin", status_code=303)
+
+
+@router.post("/admin/users/delete")
+def delete_user(request: Request, user_id: int = Form(...)):
+    admin = login_required(request)
+    if admin.role != "admin":
+        return RedirectResponse("/admin", status_code=303)
+    with SessionLocal() as session:
+        target = session.query(User).filter_by(id=user_id).first()
+        if target and target.id != admin.id:
+            session.delete(target)
+            session.commit()
+    return RedirectResponse("/admin", status_code=303)
+
+
+@router.post("/admin/users/change-password")
+def change_password(request: Request, user_id: int = Form(...), new_username: str = Form(""),
+                    new_password: str = Form(""), role: str = Form("")):
+    admin = login_required(request)
+    if admin.role != "admin":
+        return RedirectResponse("/admin", status_code=303)
+    from ..security import hash_password as hp
+    with SessionLocal() as session:
+        target = session.query(User).filter_by(id=user_id).first()
+        if not target:
+            return RedirectResponse("/admin", status_code=303)
+        if new_username and new_username != target.username:
+            if session.query(User).filter_by(username=new_username).first():
+                return RedirectResponse("/admin", status_code=303)
+            target.username = new_username
+        if new_password:
+            target.password_hash = hp(new_password)
+        if role and role in ("admin", "operator", "viewer"):
+            target.role = role
+        session.commit()
+    return RedirectResponse("/admin", status_code=303)
+
+
+@router.post("/admin/credentials/add")
+def add_credential(request: Request, name: str = Form(...), username: str = Form(...),
+                   password: str = Form(...), enable_password: str = Form(""),
+                   snmp_community: str = Form("public")):
+    admin = login_required(request)
+    if admin.role != "admin":
+        return RedirectResponse("/admin", status_code=303)
+    from ..security import encrypt_secret as es
+    with SessionLocal() as session:
+        if not session.query(Credential).filter_by(name=name).first():
+            session.add(Credential(
+                name=name, username=username,
+                password_encrypted=es(password),
+                enable_password_encrypted=es(enable_password) if enable_password else None,
+                snmp_community_ro=snmp_community,
+            ))
+            session.commit()
+    return RedirectResponse("/admin", status_code=303)

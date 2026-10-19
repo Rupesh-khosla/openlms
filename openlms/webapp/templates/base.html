@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}OpenLMS{% endblock %}</title>
+  <script>
+    /* Apply saved theme before first paint (no flash of wrong theme) */
+    try {
+      var t = localStorage.getItem("lms_theme");
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "dark"); }
+  </script>
+  <link rel="stylesheet" href="/static/openlms.css?v={{ app_revision }}">
+  <script src="/static/vendor/htmx.min.js?v={{ app_revision }}"></script>
+  {% if csrf_token %}
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  {% endif %}
+  <meta name="auto-refresh-interval" content="{{ auto_refresh_seconds if auto_refresh_seconds is not none else 30 }}">
+  <meta name="app-revision" content="{{ app_revision }}">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="hx-progress" aria-hidden="true"></div>
+  <div id="live-region" class="sr-only" role="status" aria-live="polite"></div>
+  <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="app-sidebar" aria-label="Open main menu"><span aria-hidden="true">&#9776;</span></button>
+  {% if csrf_token %}
+  <script>
+    document.body.addEventListener('htmx:configRequest', function(evt) {
+      evt.detail.headers['X-CSRF-Token'] = '{{ csrf_token }}';
+    });
+  </script>
+  {% endif %}
+  {% macro navicon(d) %}<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{ d|safe }}</svg>{% endmacro %}
+  <div class="layout">
+    <aside class="sidebar" id="app-sidebar">
+      <span class="rail-hint" aria-hidden="true">&#8250;</span>
+      <div class="brand">
+        <span class="brand-mark">LMS</span>
+        <span class="brand-name">OpenLMS</span>
+      </div>
+      <nav aria-label="Main navigation">
+        <a href="/" title="Dashboard" class="{{ 'active' if nav == 'dashboard' }}">{{ navicon('<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>') }}<span class="nav-label">Dashboard</span></a>
+        <a href="/devices" title="Devices" class="{{ 'active' if nav == 'devices' }}">{{ navicon('<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path d="M7 7.5h.01"/><path d="M7 16.5h.01"/>') }}<span class="nav-label">Devices</span></a>
+        <a href="/configs" title="Configs" class="{{ 'active' if nav == 'configs' }}">{{ navicon('<path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="m9.5 13-1.75 2 1.75 2"/><path d="m14 13 1.75 2-1.75 2"/>') }}<span class="nav-label">Configs</span></a>
+        <a href="/topology" title="Topology &amp; STP" class="{{ 'active' if nav == 'topology' }}">{{ navicon('<circle cx="17.5" cy="5.5" r="2.5"/><circle cx="6.5" cy="12" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/><path d="m15.5 7-7 3.6"/><path d="m8.5 13.6 7 3.4"/>') }}<span class="nav-label">Topology &amp; STP</span></a>
+        <a href="/tracking" title="User Tracking" class="{{ 'active' if nav == 'tracking' }}">{{ navicon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><path d="M16.2 5.4a3.2 3.2 0 0 1 0 5.2"/><path d="M17.5 14a5.5 5.5 0 0 1 3 4.9"/>') }}<span class="nav-label">User Tracking</span></a>
+        <a href="/ipam" title="IPAM" class="{{ 'active' if nav == 'ipam' }}">{{ navicon('<rect x="9" y="3.5" width="6" height="5" rx="1"/><rect x="3" y="15.5" width="6" height="5" rx="1"/><rect x="15" y="15.5" width="6" height="5" rx="1"/><path d="M12 8.5v3.5"/><path d="M6 15.5V12h12v3.5"/>') }}<span class="nav-label">IPAM</span></a>
+        <a href="/alerts" title="Alerts" class="{{ 'active' if nav == 'alerts' }}">{{ navicon('<path d="M18.5 9.5a6.5 6.5 0 1 0-13 0c0 6.5-2.5 7.5-2.5 7.5h18s-2.5-1-2.5-7.5"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>') }}<span class="nav-label">Alerts</span>{% if active_nav_count %}<span class="badge badge-warning" data-alert-count>{{ active_nav_count }}</span>{% else %}<span class="badge badge-muted" data-alert-count>0</span>{% endif %}</a>
+        <a href="/syslog" title="Syslog" class="{{ 'active' if nav == 'syslog' }}">{{ navicon('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="m7.5 9.5 3 2.5-3 2.5"/><path d="M13 14.5h3.5"/>') }}<span class="nav-label">Syslog</span></a>
+        <a href="/compliance" title="Compliance" class="{{ 'active' if nav == 'compliance' }}">{{ navicon('<path d="M12 3.5 18.5 6v5c0 4.2-2.8 7.4-6.5 9.5-3.7-2.1-6.5-5.3-6.5-9.5V6z"/><path d="m9.2 12 2 2 3.6-3.8"/>') }}<span class="nav-label">Compliance</span></a>
+        <a href="/reports" title="Reports" class="{{ 'active' if nav == 'reports' }}">{{ navicon('<path d="M5 20.5v-7"/><path d="M12 20.5v-13"/><path d="M19 20.5v-9"/><path d="M3.5 20.5h17"/>') }}<span class="nav-label">Reports</span></a>
+        <a href="/jobs" title="Jobs" class="{{ 'active' if nav == 'jobs' }}">{{ navicon('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/>') }}<span class="nav-label">Jobs</span></a>
+        {% if user and user.role == 'admin' %}
+        <a href="/admin" title="Admin" class="{{ 'active' if nav == 'admin' }}">{{ navicon('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/>') }}<span class="nav-label">Admin</span></a>
+        {% endif %}
+      </nav>
+      <div class="sidebar-footer">
+        {% if user %}
+        <div class="live-controls" role="group" aria-label="Live update settings">
+          <button type="button" class="btn btn-ghost btn-mini" id="live-toggle" aria-pressed="true" title="Pause live updates"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span class="ctl-label">Live: on</span></button>
+          <button type="button" class="btn btn-ghost btn-mini" id="sound-toggle" aria-pressed="true" title="Mute alert sound"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11.5 5.5 7.5 9H4v6h3.5l4 3.5z"/><path d="M15.5 9.5a4 4 0 0 1 0 5"/><path d="M17.8 7.2a7 7 0 0 1 0 9.6"/></svg><span class="ctl-label">Sound: on</span></button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-mini btn-block" id="theme-toggle" title="Switch to light theme"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="ctl-label">Theme: dark</span></button>
+        <span class="whoami" title="{{ user.username }} ({{ user.role }})"><span class="who-avatar" aria-hidden="true">{{ user.username[:1]|upper }}</span><span class="who-label">{{ user.username }} ({{ user.role }})</span></span>
+          <a href="/logout" class="btn btn-ghost" title="Log out"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.5v7"/><path d="M6.8 6.8a7.5 7.5 0 1 0 10.4 0"/></svg><span class="ctl-label">Log out</span></a>
+        {% endif %}
+      </div>
+    </aside>
+    <main class="content" id="main-content">
+      <header class="page-head">
+        <h1>{% block page_title %}{% endblock %}</h1>
+        <div class="page-actions">{% block page_actions %}{% endblock %}</div>
+      </header>
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  <script src="/static/openlms.js?v={{ app_revision }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% set nav = "syslog" %}
+{% block title %}Syslog — OpenLMS{% endblock %}
+{% block page_title %}Syslog Collector{% endblock %}
+{% block page_actions %}
+  {% if filtered %}
+  <a class="btn btn-mini" href="/syslog">Clear filters</a>
+  {% endif %}
+{% endblock %}
+{% block content %}
+
+{% set sev_names = {0: "emerg", 1: "alert", 2: "crit", 3: "err", 4: "warning", 5: "notice", 6: "info", 7: "debug"} %}
+{% set sev_cls = {0: "sev-crit", 1: "sev-crit", 2: "sev-crit", 3: "sev-err", 4: "sev-warning", 5: "sev-notice", 6: "sev-info", 7: "sev-debug"} %}
+
+<div class="tiles">
+  <div class="tile">
+    <div class="tile-value">{{ counts.total }}</div>
+    <div class="tile-label">Messages</div>
+  </div>
+  <div class="tile tile-critical">
+    <div class="tile-value">{{ counts.critical }}</div>
+    <div class="tile-label">Critical (0–2)</div>
+  </div>
+  <div class="tile tile-warning">
+    <div class="tile-value">{{ counts.warning }}</div>
+    <div class="tile-label">Warnings (3–4)</div>
+  </div>
+  <div class="tile tile-ok">
+    <div class="tile-value">{{ counts.devices }}</div>
+    <div class="tile-label">Devices reporting</div>
+  </div>
+</div>
+
+{% set base_q = [] %}
+{% if device_id %}{% set _ = base_q.append('device_id=' ~ device_id) %}{% endif %}
+{% if q %}{% set _ = base_q.append('q=' + (q | urlencode)) %}{% endif %}
+{% set qs_all = ('?' + base_q | join('&')) if base_q else '' %}
+
+<div class="toolbar">
+  <a class="chip {{ 'active' if not severity }}" href="/syslog{{ qs_all }}">All</a>
+  <a class="chip {{ 'active' if severity == 'critical' }}" href="/syslog?severity=critical{% if qs_all %}&{{ qs_all[1:] }}{% endif %}">Critical</a>
+  <a class="chip {{ 'active' if severity == 'warning' }}" href="/syslog?severity=warning{% if qs_all %}&{{ qs_all[1:] }}{% endif %}">Warning</a>
+  <a class="chip {{ 'active' if severity == 'info' }}" href="/syslog?severity=info{% if qs_all %}&{{ qs_all[1:] }}{% endif %}">Info</a>
+  <a class="chip {{ 'active' if severity == 'debug' }}" href="/syslog?severity=debug{% if qs_all %}&{{ qs_all[1:] }}{% endif %}">Debug</a>
+
+  <span class="spacer"></span>
+
+  <form class="inline" method="get" action="/syslog">
+    {% if severity %}<input type="hidden" name="severity" value="{{ severity }}">{% endif %}
+    <select name="device_id" aria-label="Filter by device" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not device_id }}>Any device</option>
+      {% for d in device_list %}
+      <option value="{{ d.id }}" {{ 'selected' if device_id == d.id }}>{{ d.name }}</option>
+      {% endfor %}
+    </select>
+    <input type="search" name="q" aria-label="Search syslog" value="{{ q or '' }}" placeholder="Search message, mnemonic, facility…">
+    <button class="btn btn-mini" type="submit">Filter</button>
+  </form>
+</div>
+
+<section class="panel">
+  <p class="muted small">Point devices at this server (udp/5140). Severity 0–2 Critical, 3–4 Warning, 5–6 Info, 7 Debug.</p>
+  <table id="syslog-table"><caption class="sr-only">Syslog messages</caption>
+    <thead><tr>
+      <th>Time</th><th>Device</th><th>Facility</th><th>Severity</th><th>Mnemonic</th><th>Message</th>
+    </tr></thead>
+    <tbody>
+    {% for m in messages %}
+      {% set dev = devices.get(m.device_id) %}
+      {% set sev = m.severity if m.severity is not none else 6 %}
+      <tr class="{{ 'row-critical' if sev <= 2 else ('row-warning' if sev <= 4 else '') }}">
+        <td class="muted mono small">{{ m.received_at | utc_to_local('%m-%d %H:%M:%S') }}</td>
+        <td>
+          {% if dev %}
+          <a href="/devices/{{ dev.id }}">{{ dev.name }}</a>
+          {% elif m.device_id %}
+          <a href="/devices/{{ m.device_id }}">#{{ m.device_id }}</a>
+          {% else %}—{% endif %}
+        </td>
+        <td class="muted mono small">{{ m.facility if m.facility is not none else '—' }}</td>
+        <td>
+          <span class="sev-badge {{ sev_cls.get(sev, 'sev-debug') }}" title="severity {{ sev }}">{{ sev_names.get(sev, sev) }}</span>
+        </td>
+        <td class="mono small">{{ m.mnemonic or '—' }}</td>
+        <td class="mono small" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ m.message }}">{{ m.message }}</td>
+      </tr>
+    {% endfor %}
+    {% if not messages %}
+    <tr><td colspan="6">
+      <div class="empty-state">
+        <div class="empty-title">{{ 'No syslog matches these filters.' if filtered else 'No syslog received yet.' }}</div>
+        <div class="empty-hint">
+          {% if filtered %}
+          Try clearing filters or searching a different term.
+          {% else %}
+          Configure devices to send syslog to udp/5140 on this server.
+          {% endif %}
+        </div>
+      </div>
+    </td></tr>
+    {% endif %}
+    </tbody>
+  </table>
+  {% if messages %}
+  <p class="muted small" style="margin-top:10px;">Showing {{ messages|length }} message{{ 's' if messages|length != 1 }}{% if filtered %} (filtered){% endif %}. New messages stream in live.</p>
+  {% endif %}
+</section>
+{% endblock %}

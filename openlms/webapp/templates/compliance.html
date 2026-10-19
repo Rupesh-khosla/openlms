@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% set nav = "compliance" %}
+{% block title %}Compliance — OpenLMS{% endblock %}
+{% block page_title %}Configuration Compliance{% endblock %}
+{% block page_actions %}
+  <form class="inline" method="post" action="/compliance/run">
+    <button class="btn btn-primary">Run checks now</button>
+  </form>
+{% endblock %}
+{% block content %}
+<div class="grid-2">
+  <section class="panel">
+    <h2>Rules ({{ rules|length }})</h2>
+    <table><caption class="sr-only">Compliance rules</caption>
+      <thead><tr><th>Name</th><th>Mode</th><th>Pattern</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rules %}
+        <tr>
+          <td>{{ r.name }}<br><span class="muted small">{{ r.description or '' }}</span></td>
+          <td><span class="badge badge-info">{{ r.mode }}</span></td>
+          <td class="mono small">{{ r.pattern }}</td>
+          <td>
+            <form class="inline" method="post" action="/compliance/rules/{{ r.id }}/delete">
+              <button class="btn btn-mini btn-danger">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+<tr><td colspan="4"><div class="empty-state"><div class="empty-title">No rules defined.</div></div></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Add rule</h2>
+    <form method="post" action="/compliance/rules/add">
+      <fieldset class="form-fieldset">
+        <legend class="sr-only">Rule details</legend>
+        <label>Name <input name="name" required></label>
+        <label>Mode
+          <select name="mode">
+            <option value="must_contain">must contain</option>
+            <option value="must_not_contain">must NOT contain</option>
+          </select>
+        </label>
+        <label>Pattern <input name="pattern" required placeholder="transport input ssh"></label>
+        <label>Regex? <input type="checkbox" name="is_regex" value="1"></label>
+        <label>Platform filter (optional)
+          <select name="platform">
+            <option value="">any</option>
+            <option value="ios">ios</option>
+            <option value="ios-xe">ios-xe</option>
+            <option value="nx-os">nx-os</option>
+            <option value="asa">asa</option>
+          </select>
+        </label>
+        <label>Description <input name="description"></label>
+      </fieldset>
+      <button class="btn btn-primary">Add rule</button>
+    </form>
+  </section>
+</div>
+
+<section class="panel">
+  <h2>Latest results</h2>
+  <table><caption class="sr-only">Latest compliance results</caption>
+    <thead><tr><th>Device</th><th>Rule</th><th>Result</th><th>Detail</th><th>Checked</th></tr></thead>
+    <tbody>
+    {% for r in results %}
+      <tr>
+        <td>{{ r.device }}</td>
+        <td>{{ r.rule }}</td>
+        <td><span class="badge badge-{{ 'ok' if r.compliant else 'critical' }}">{{ 'pass' if r.compliant else 'FAIL' }}</span></td>
+        <td class="muted small">{{ r.detail }}</td>
+        <td class="muted small">{{ r.checked_at }}</td>
+      </tr>
+    {% endfor %}
+<tr><td colspan="5"><div class="empty-state"><div class="empty-title">Run checks to produce results.</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+data/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+
+# Node / Playwright
+node_modules/
+playwright-report/
+test-results/
+
+# Platform logs
+.freebuff/
+*.log
+
+# Secrets (never commit)
+.secret_key
+.credential_key
+
+# Local test/tooling artifacts
+.test-data/
+.opencode/
+.test-debug.py

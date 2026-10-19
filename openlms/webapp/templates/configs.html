@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% set nav = "configs" %}
+{% block title %}Configs — OpenLMS{% endblock %}
+{% block page_title %}Configuration Archive{% endblock %}
+{% block page_actions %}
+<form class="inline" method="get" action="/configs">
+  <select name="device_id" aria-label="Filter configs by device" onchange="this.form.submit()">
+    <option value="">— select device —</option>
+    {% for id, name in device_options %}
+    <option value="{{ id }}" {{ 'selected' if selected_id == id|string }}>{{ name }}</option>
+    {% endfor %}
+  </select>
+</form>
+{% endblock %}
+{% block content %}
+<section class="panel">
+  {% if selected_name %}
+    <h2>{{ selected_name }} — version history</h2>
+    <table><caption class="sr-only">Config versions</caption>
+      <thead><tr><th>Version</th><th>Source</th><th>Size</th><th>±Lines</th><th>Recorded</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for v in versions %}
+        <tr>
+          <td>v{{ v.version }}</td>
+          <td>{{ v.source }}</td>
+          <td>{{ v.size }} B</td>
+          <td>{{ v.changed_lines }}</td>
+          <td class="muted">{{ v.recorded_at | utc_to_local('%Y-%m-%d %H:%M:%S') }}</td>
+          <td class="actions">
+            <a class="btn btn-mini" href="/configs/view?version_id={{ v.id }}">View</a>
+            {% if not loop.first %}
+              <a class="btn btn-mini" href="/configs/diff?a={{ versions[loop.index0 - 1].id }}&b={{ v.id }}">
+                Diff v{{ versions[loop.index0 - 1].version }} → v{{ v.version }}
+              </a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    <tr><td colspan="6"><div class="empty-state"><div class="empty-title">No versions recorded yet.</div><div class="empty-hint">Versions appear after the config backup job runs for this device.</div></div></td></tr>
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Select a device above to browse its archived configurations.</p>
+  {% endif %}
+</section>
+{% endblock %}

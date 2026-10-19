@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% set nav = "ipam" %}
+{% block title %}IPAM — OpenLMS{% endblock %}
+{% block page_title %}IP Address Management{% endblock %}
+{% block page_actions %}
+<form class="inline" method="get" action="/ipam">
+  <input name="q" aria-label="Search IPAM" value="{{ q }}" placeholder="IP, MAC, hostname, or device…">
+  <button class="btn btn-primary">Search</button>
+  {% if q %}<a class="btn btn-ghost" href="/ipam">Clear</a>{% endif %}
+</form>
+<a class="btn" href="/ipam/vlans">VLANs</a>
+{% endblock %}
+{% block content %}
+
+<section class="tiles">
+  <div class="tile"><div class="tile-value">{{ subnets|length }}</div><div class="tile-label">Subnets</div></div>
+  <div class="tile"><div class="tile-value">{{ total_known }}</div><div class="tile-label">Used IPs</div></div>
+  <div class="tile"><div class="tile-value">{{ total_free }}</div><div class="tile-label">Free IPs</div></div>
+  <div class="tile"><div class="tile-value">{{ reservations|length }}</div><div class="tile-label">Reservations</div></div>
+  <div class="tile {{ 'tile-critical' if duplicates|selectattr('severity', 'equalto', 'critical')|list else ('tile-warning' if duplicates else '') }}">
+    <div class="tile-value">{{ duplicates|length }}</div><div class="tile-label">Conflicts</div>
+  </div>
+  <div class="tile"><div class="tile-value">{{ vlans|length }}</div><div class="tile-label">VLANs</div></div>
+</section>
+
+{% if q %}
+<section class="panel">
+  <h2>Search results for “{{ q }}” ({{ results|length }})</h2>
+  <table><caption class="sr-only">IP addresses</caption>
+    <thead><tr><th>IP</th><th>Hostname</th><th>MAC</th><th>Device</th><th>Interface</th><th>Age</th><th>Subnet</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for r in results %}
+      <tr>
+        <td class="mono">{{ r.ip }}</td>
+        <td class="muted">{{ r.hostname or '' }}</td>
+        <td class="mono">{{ r.mac }}{% if r.virtual %} <span class="badge badge-virtual">vIP</span>{% endif %}</td>
+        <td>{{ r.device }}{% if r.matched %} <span class="badge badge-info">name</span>{% endif %}</td>
+        <td class="mono">{{ r.interface or '—' }}</td>
+        <td>{% if not r.fresh %}<span class="badge badge-stale">stale</span>{% else %}{{ r.age_minutes if r.age_minutes is not none else '—' }}{% endif %}</td>
+        <td>{% if r.subnet %}<a href="/ipam/subnet/{{ r.subnet }}" class="mono">{{ r.subnet }}</a>{% else %}—{% endif %}</td>
+        <td>{% if r.virtual %}<span class="badge badge-virtual">virtual</span>{% elif r.fresh %}<span class="badge badge-ok">active</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+<tr><td colspan="8"><div class="empty-state"><div class="empty-title">No IPs match “{{ q }}”.</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if duplicates %}
+<section class="panel">
+  <h2>⚠ Conflicts ({{ duplicates|length }})</h2>
+  <table><caption class="sr-only">IP conflicts</caption>
+    <thead><tr><th>IP</th><th>Kind</th><th>MACs</th><th>Claims</th><th>Severity</th></tr></thead>
+    <tbody>
+    {% for d in duplicates %}
+      <tr class="{{ 'row-critical' if d.severity == 'critical' }}">
+        <td class="mono">{{ d.ip }}</td>
+        <td><span class="badge badge-muted">{{ d.kind }}</span></td>
+        <td>{{ d.mac_count }}</td>
+        <td class="small">
+          {% for c in d.claims %}
+            <span class="mono">{{ c.mac }}</span>{% if c.virtual %} <span class="badge badge-virtual">vMAC</span>{% endif %}{% if not c.fresh %} <span class="badge badge-stale">stale</span>{% endif %} @ {{ c.device }} <span class="muted">({{ c.interface or '?' }})</span><br>
+          {% endfor %}
+        </td>
+        <td><span class="badge badge-{{ d.severity }}">{{ d.severity }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="ipam-toolbar">
+    <h2 style="margin:0;flex:1">Subnets ({{ subnets|length }})</h2>
+    <span class="chip active" data-filter="all">All</span>
+    <span class="chip" data-filter="ok">Healthy</span>
+    <span class="chip" data-filter="warning">Warning</span>
+    <span class="chip" data-filter="critical">Critical</span>
+    <input type="search" id="ipam-filter" aria-label="Filter subnets" placeholder="Filter subnets…">
+  </div>
+  <p class="muted small">Known = ARP ∪ device mgmt. Free = capacity − |known ∪ reserved|. Gateway via FHRP / local route / next-hop. ARP badge shows when each subnet's tables were last collected — free counts are only as current as that data.</p>
+  <div class="ipam-cards" id="ipam-cards">
+    {% for s in subnets %}
+    <a class="ipam-card {{ s.status }}" href="/ipam/subnet/{{ s.cidr }}"
+       data-status="{{ s.status }}" data-cidr="{{ s.cidr }}" data-vlan="{{ s.vlan or '' }}">
+      <div class="cidr">{{ s.cidr }}</div>
+      <div class="meta">
+        <span class="badge badge-muted">{{ s.mask }}</span>
+        <span class="badge badge-{{ 'info' if s.source == 'routes' else ('ok' if s.source in ('arp', 'mgmt') else 'muted') }}">{{ s.source }}</span>
+        {% if s.vlan %}<span class="badge badge-info">VLAN {{ s.vlan }}</span>{% endif %}
+        {% if s.route_protocol %}<span class="badge badge-muted">{{ s.route_protocol }}</span>{% endif %}
+        {% if s.vrf and s.vrf != 'global' %}<span class="badge badge-warning">VRF {{ s.vrf }}</span>{% endif %}
+        {% if s.arp_last_seen %}
+        <span class="badge badge-{{ 'ok' if s.arp_age_minutes < 120 else 'stale' }}"
+              title="ARP last collected {{ s.arp_last_seen }}">arp {{ s.arp_age_minutes }}m</span>
+        {% elif s.source in ('routes', 'arp', 'mgmt') %}
+        <span class="badge badge-stale" title="No ARP collected for this subnet yet">no arp</span>
+        {% endif %}
+      </div>
+      <div class="util-bar"><span class="{{ s.status }}" style="width: {{ [s.utilization, 100]|min }}%"></span></div>
+      <div class="stats">
+        <span title="ARP + mgmt / capacity">{{ s.known_ips }} / {{ s.capacity }} used</span>
+        <span title="Free IPs">{{ s.free_ips }} free</span>
+        <span title="Reservations">{{ s.reserved_count }} resv</span>
+      </div>
+      <div class="stats">
+        <span class="mono" title="Gateway ({{ s.gateway_source or 'unknown' }})">{{ s.gateway or 'no gw' }}</span>
+        <span title="ARP {{ s.arp_ips }} · mgmt {{ s.mgmt_ips }}">{{ s.device_count }} dev</span>
+        <span class="badge badge-{{ s.status }}">{{ s.utilization }}%</span>
+      </div>
+    </a>
+    {% endfor %}
+    {% if not subnets %}
+<div class="empty-state"><div class="empty-title">No ARP or route data yet — run User tracking and Routing collection jobs first.</div></div>
+    {% elif subnets and subnets|selectattr('routed_only', 'equalto', true)|list == subnets %}
+    <p class="muted">All subnets are routed-only (no ARP or mgmt hosts observed yet).</p>
+    {% endif %}
+  </div>
+</section>
+
+{% if reservations %}
+<section class="panel">
+  <h2>Reservations ({{ reservations|length }})</h2>
+  <table><caption class="sr-only">IPAM changes</caption>
+    <thead><tr><th>IP</th><th>CIDR</th><th>Reason</th><th>Source</th><th>By</th><th>Comment</th></tr></thead>
+    <tbody>
+    {% for r in reservations %}
+      <tr>
+        <td class="mono">{{ r.ip }}</td>
+        <td><a href="/ipam/subnet/{{ r.cidr }}" class="mono">{{ r.cidr }}</a></td>
+        <td><span class="badge badge-reserved">{{ r.reason }}</span></td>
+        <td><span class="badge badge-{{ 'info' if r.source == 'auto_learned' else 'muted' }}">{{ r.source }}</span></td>
+        <td>{{ r.reserved_by }}</td>
+        <td class="muted small">{{ r.comment or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var cards = document.getElementById('ipam-cards');
+  if (!cards) return;
+  var filterInput = document.getElementById('ipam-filter');
+  var chips = document.querySelectorAll('.ipam-toolbar .chip');
+  var statusFilter = 'all';
+
+  function apply() {
+    var q = (filterInput && filterInput.value || '').toLowerCase();
+    cards.querySelectorAll('.ipam-card').forEach(function (el) {
+      var okStatus = statusFilter === 'all' || el.dataset.status === statusFilter;
+      var okText = !q || (el.dataset.cidr + ' ' + el.dataset.vlan).toLowerCase().indexOf(q) >= 0;
+      el.style.display = (okStatus && okText) ? '' : 'none';
+    });
+  }
+  chips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      chips.forEach(function (c) { c.classList.remove('active'); });
+      chip.classList.add('active');
+      statusFilter = chip.dataset.filter;
+      apply();
+    });
+  });
+  if (filterInput) filterInput.addEventListener('input', apply);
+})();
+</script>
+{% endblock %}

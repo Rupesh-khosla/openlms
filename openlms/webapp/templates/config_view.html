@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% set nav = "configs" %}
+{% block title %}v{{ v.version }} — OpenLMS{% endblock %}
+{% block page_title %}{{ device.name }} — config v{{ v.version }} ({{ v.source }}){% endblock %}
+{% block content %}
+<section class="panel">
+  <p class="muted">Recorded {{ v.recorded_at | utc_to_local('%Y-%m-%d %H:%M:%S') }} · {{ v.size }} bytes · {{ v.changed_lines }} changed lines vs previous</p>
+  <pre class="code">{{ running_text }}</pre>
+</section>
+{% if startup_text and startup_text != running_text %}
+<section class="panel">
+  <h2>Startup config (differs from running)</h2>
+  <pre class="code">{{ startup_text }}</pre>
+</section>
+{% endif %}
+<div class="actions">
+  <a class="btn" href="/configs?device_id={{ device.id }}">← Back to history</a>
+</div>
+{% endblock %}

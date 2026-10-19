@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+{% set nav = "ipam" %}
+{% block title %}{{ detail.cidr }} — OpenLMS{% endblock %}
+{% block page_title %}Subnet {{ detail.cidr }}{% endblock %}
+{% block page_actions %}
+  <a class="btn" href="/ipam">← Back to IPAM</a>
+  <button class="btn" id="btn-next-free" type="button">Next free IP</button>
+{% endblock %}
+{% block content %}
+
+<div class="ipam-detail">
+  <aside class="ipam-side panel">
+    <h2>Summary</h2>
+    <div class="stat-line"><span class="muted">Network</span><span class="val">{{ detail.cidr }}</span></div>
+    <div class="stat-line"><span class="muted">Mask</span><span class="val">{{ detail.mask }}</span></div>
+    <div class="stat-line"><span class="muted">Capacity</span><span class="val">{{ detail.capacity }}</span></div>
+    <div class="stat-line"><span class="muted">Known IPs</span><span class="val">{{ detail.known_ips }}</span></div>
+    <div class="stat-line"><span class="muted">ARP / mgmt</span><span class="val">{{ detail.get('arp_ips', 0) }} / {{ detail.get('mgmt_ips', 0) }}</span></div>
+    <div class="stat-line"><span class="muted">ARP last seen</span><span class="val">
+      {%- if detail.get('arp_last_seen') -%}
+        {{ detail.get('arp_age_minutes') }}m ago
+        {%- if (detail.get('arp_age_minutes') or 0) >= 120 %} <span class="badge badge-stale">stale</span>{% endif %}
+      {%- else -%}<span class="badge badge-stale">no arp</span>{%- endif -%}
+    </span></div>
+    <div class="stat-line"><span class="muted">Free IPs</span><span class="val">{{ detail.free_ips }}</span></div>
+    <div class="stat-line"><span class="muted">Reserved</span><span class="val">{{ detail.reserved_count }}</span></div>
+    <div class="stat-line"><span class="muted">Utilization</span><span class="val">{{ detail.utilization }}%</span></div>
+    <div class="stat-line"><span class="muted">VLAN</span><span class="val">{{ detail.vlan or '—' }}</span></div>
+    <div class="stat-line"><span class="muted">Gateway</span><span class="val mono">{{ detail.gateway or '—' }}</span></div>
+    {% if detail.gateway_source %}<div class="stat-line"><span class="muted">GW source</span><span class="small">{{ detail.gateway_source }}</span></div>{% endif %}
+    <div class="stat-line"><span class="muted">Source</span><span class="small">{{ detail.source }}</span></div>
+    <div class="util-bar" style="margin-top:12px">
+      <span class="{{ 'critical' if detail.utilization >= 80 else ('warning' if detail.utilization >= 50 else 'ok') }}"
+            style="width: {{ [detail.utilization, 100]|min }}%"></span>
+    </div>
+
+    {% if free_ips %}
+    <h3>Next free IPs</h3>
+    {% for ip in free_ips %}
+      <div class="stat-line"><span class="mono">{{ ip }}</span>
+        <button class="btn btn-mini" type="button" data-reserve-ip="{{ ip }}">Reserve</button>
+      </div>
+    {% endfor %}
+    {% endif %}
+
+    {% if reservations %}
+    <h3>Reservations ({{ reservations|length }})</h3>
+    {% for r in reservations %}
+      <div class="stat-line">
+        <span class="mono">{{ r.ip }}</span>
+        <span>
+          <span class="badge badge-reserved">{{ r.reason }}</span>
+          {% if r.source == 'manual' %}
+          <button class="btn btn-mini btn-danger" type="button" data-release-id="{{ r.id }}">×</button>
+          {% endif %}
+        </span>
+      </div>
+    {% endfor %}
+    {% endif %}
+  </aside>
+
+  <div>
+    <section class="panel">
+      <div class="ipam-toolbar">
+        <h2 style="margin:0;flex:1">IP Grid ({{ grid|length }} addresses)</h2>
+        <span class="chip active" data-status="all">All</span>
+        <span class="chip" data-status="used">Used</span>
+        <span class="chip" data-status="free">Free</span>
+        <span class="chip" data-status="reserved">Reserved</span>
+        <span class="chip" data-status="reserved_used">Reserved+Used</span>
+        <span class="chip" data-status="virtual">Virtual</span>
+        <span class="chip" data-status="duplicate">Duplicate</span>
+      </div>
+      <div class="legend">
+        <span><i class="used"></i>Used</span>
+        <span><i class="free"></i>Free</span>
+        <span><i class="reserved"></i>Reserved</span>
+        <span><i class="reserved_used"></i>Reserved + used</span>
+        <span><i class="virtual"></i>FHRP / virtual</span>
+        <span><i class="duplicate"></i>Duplicate</span>
+      </div>
+      {% if not grid %}
+      <p class="muted">No addresses to display yet. This subnet is routed-only — no ARP or mgmt hosts observed.</p>
+      {% endif %}
+      <div class="ip-grid" id="ip-grid">
+        {% for cell in grid %}
+        <div class="ip-cell {{ cell.status }}" title="{{ cell.ip }}"
+             data-ip="{{ cell.ip }}" data-status="{{ cell.status }}"
+             data-mac="{{ cell.mac or '' }}" data-device="{{ cell.device or '' }}"
+             data-iface="{{ cell.interface or '' }}" data-hostname="{{ cell.hostname or '' }}"
+             data-source="{{ cell.source or '' }}"
+             data-age="{{ cell.age_minutes if cell.age_minutes is not none else '' }}"
+             data-reservation="{{ cell.reservation|tojson if cell.reservation else '' }}"
+             data-subnet="{{ cell.subnet }}">
+          <div class="ip-addr">{{ cell.ip if detail.prefixlen > 24 else cell.ip.split('.')[-1] }}</div>
+          <div class="ip-sub">
+            {% if cell.status == 'free' %}free
+            {% elif cell.status == 'reserved' %}reserved
+            {% elif cell.status == 'reserved_used' %}resv+used
+            {% elif cell.status == 'virtual' %}vIP
+            {% elif cell.status == 'duplicate' %}DUP!
+            {% elif cell.source == 'mgmt' %}mgmt
+            {% else %}{{ cell.mac or cell.status }}{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    {% if detail.routes %}
+    <section class="panel">
+      <h2>Routes to this subnet ({{ detail.routes|length }})</h2>
+      <table><caption class="sr-only">Routes</caption>
+        <thead><tr><th>Device</th><th>Protocol</th><th>AD/metric</th><th>Next hop</th><th>Interface</th></tr></thead>
+        <tbody>
+        {% for r in detail.routes %}
+          <tr>
+            <td>{{ r.device }}</td>
+            <td><span class="badge badge-info">{{ r.protocol or '?' }}</span></td>
+            <td class="mono">{{ r.admin_distance if r.admin_distance is not none else '—' }}/{{ r.metric if r.metric is not none else '—' }}</td>
+            <td class="mono">{{ r.next_hop or 'directly connected' }}</td>
+            <td class="mono">{{ r.interface or '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    {% if detail.reachable_from %}
+    <section class="panel">
+      <h2>Reachable from ({{ detail.reachable_from|length }})</h2>
+      <table><caption class="sr-only">Learned routes</caption>
+        <thead><tr><th>From subnet</th><th>Via device</th><th>Protocol</th><th>Next hop</th></tr></thead>
+        <tbody>
+        {% for r in detail.reachable_from %}
+          <tr>
+            <td><a href="/ipam/subnet/{{ r['from'] }}" class="mono">{{ r['from'] }}</a></td>
+            <td>{{ r.via }}</td>
+            <td><span class="badge badge-info">{{ r.protocol or '?' }}</span></td>
+            <td class="mono">{{ r.next_hop or 'connected' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2>Known addresses ({{ detail.entries|length }})</h2>
+      <table><caption class="sr-only">Hosts</caption>
+        <thead><tr><th>IP</th><th>Hostname</th><th>MAC</th><th>Learned on</th><th>Interface</th><th>Age</th><th>Location</th></tr></thead>
+        <tbody>
+        {% for e in detail.entries %}
+          <tr>
+            <td class="mono">{{ e.ip }}{% if e.virtual %} <span class="badge badge-virtual">vIP</span>{% endif %}</td>
+            <td class="muted">{{ e.hostname or '' }}</td>
+            <td class="mono">{{ e.mac or '—' }}</td>
+            <td>{{ e.device }}{% if e.source == 'mgmt' %} <span class="badge badge-info">mgmt</span>{% endif %}</td>
+            <td class="mono">{{ e.interface or '—' }}</td>
+            <td>{% if e.source == 'mgmt' %}<span class="badge badge-info">mgmt</span>{% elif not e.fresh %}<span class="badge badge-stale">stale</span>{% else %}{{ e.age_minutes if e.age_minutes is not none else '—' }}{% endif %}</td>
+            <td class="mono">{{ e.location or '—' }}</td>
+          </tr>
+        {% endfor %}
+<tr><td colspan="7"><div class="empty-state"><div class="empty-title">No known addresses in this subnet.</div></div></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div>
+
+<div class="ip-popover" id="ip-popover">
+  <h3 id="pop-title">—</h3>
+  <div id="pop-body"></div>
+  <div class="actions" id="pop-actions"></div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var grid = document.getElementById('ip-grid');
+  var pop = document.getElementById('ip-popover');
+  var popTitle = document.getElementById('pop-title');
+  var popBody = document.getElementById('pop-body');
+  var popActions = document.getElementById('pop-actions');
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+  var subnetCidr = {{ detail.cidr|tojson }};
+
+  // status filter chips
+  var chips = document.querySelectorAll('.ipam-toolbar .chip');
+  var statusFilter = 'all';
+  chips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      chips.forEach(function (c) { c.classList.remove('active'); });
+      chip.classList.add('active');
+      statusFilter = chip.dataset.status;
+      grid.querySelectorAll('.ip-cell').forEach(function (el) {
+        var st = el.dataset.status;
+        var show = statusFilter === 'all' || st === statusFilter ||
+          (statusFilter === 'reserved' && st === 'reserved_used') ||
+          (statusFilter === 'used' && (st === 'used' || st === 'reserved_used' || st === 'virtual'));
+        el.style.display = show ? '' : 'none';
+      });
+    });
+  });
+
+  function row(k, v) {
+    return '<div class="row"><span class="k">' + k + '</span><span>' + (v || '—') + '</span></div>';
+  }
+
+  function openPop(el, x, y) {
+    var ip = el.dataset.ip;
+    var res = el.dataset.reservation ? JSON.parse(el.dataset.reservation) : null;
+    popTitle.textContent = ip + '  ·  ' + el.dataset.status;
+    popBody.innerHTML =
+      row('MAC', el.dataset.mac) +
+      row('Device', el.dataset.device) +
+      row('Source', el.dataset.source) +
+      row('Interface', el.dataset.iface) +
+      row('Hostname', el.dataset.hostname) +
+      row('Age (min)', el.dataset.age) +
+      (res ? row('Reserved', res.reason + ' by ' + res.reserved_by + (res.comment ? ' — ' + res.comment : '')) : '');
+    popActions.innerHTML = '';
+    if (el.dataset.status === 'free') {
+      var btn = document.createElement('button');
+      btn.className = 'btn btn-primary btn-mini';
+      btn.textContent = 'Reserve this IP';
+      btn.onclick = function () { reserveIp(ip); };
+      popActions.appendChild(btn);
+    }
+    if (res && res.source === 'manual') {
+      var rel = document.createElement('button');
+      rel.className = 'btn btn-danger btn-mini';
+      rel.textContent = 'Release';
+      rel.onclick = function () { releaseRes(res.id); };
+      popActions.appendChild(rel);
+    }
+    var copy = document.createElement('button');
+    copy.className = 'btn btn-mini';
+    copy.textContent = 'Copy IP';
+    copy.onclick = function () { navigator.clipboard && navigator.clipboard.writeText(ip); };
+    popActions.appendChild(copy);
+
+    pop.classList.add('open');
+    var pw = pop.offsetWidth, ph = pop.offsetHeight;
+    pop.style.left = Math.min(x, window.innerWidth - pw - 12) + 'px';
+    pop.style.top = Math.min(y, window.innerHeight - ph - 12) + 'px';
+  }
+
+  if (window.__ipamSubnetClickHandler) {
+    document.removeEventListener('click', window.__ipamSubnetClickHandler);
+  }
+  window.__ipamSubnetClickHandler = function (e) {
+    var cell = e.target.closest('.ip-cell');
+    if (cell) {
+      e.preventDefault();
+      openPop(cell, e.clientX + 12, e.clientY + 12);
+      return;
+    }
+    if (!e.target.closest('#ip-popover')) pop.classList.remove('open');
+  };
+  document.addEventListener('click', window.__ipamSubnetClickHandler);
+
+  function reserveIp(ip) {
+    var reason = prompt('Reason for reservation (manual/gateway/dhcp_reservation/static_config):', 'manual');
+    if (reason === null) return;
+    var comment = prompt('Comment (optional):', '') || '';
+    fetch('/api/ipam/reservations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ cidr: subnetCidr, ip: ip, reason: reason || 'manual', reserved_by: 'ui', comment: comment })
+    }).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { alert(j.detail || j.error || 'failed'); });
+      location.reload();
+    }).catch(function () { alert('network error'); });
+  }
+
+  function releaseRes(id) {
+    if (!confirm('Release reservation #' + id + '?')) return;
+    fetch('/api/ipam/reservations/' + id, {
+      method: 'DELETE',
+      headers: { 'X-CSRF-Token': csrf }
+    }).then(function () { location.reload(); }).catch(function () { alert('network error'); });
+  }
+
+  // sidebar reserve buttons
+  document.querySelectorAll('[data-reserve-ip]').forEach(function (btn) {
+    btn.addEventListener('click', function () { reserveIp(btn.dataset.reserveIp); });
+  });
+  document.querySelectorAll('[data-release-id]').forEach(function (btn) {
+    btn.addEventListener('click', function () { releaseRes(btn.dataset.releaseId); });
+  });
+
+  // next free IP button
+  var btnNext = document.getElementById('btn-next-free');
+  if (btnNext) {
+    btnNext.addEventListener('click', function () {
+      fetch('/api/ipam/subnet/' + encodeURIComponent(subnetCidr) + '/next-free?count=1')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data.free && data.free.length) {
+            var ip = data.free[0];
+            var cell = grid.querySelector('[data-ip="' + ip + '"]');
+            if (cell) {
+              cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              cell.style.boxShadow = '0 0 0 2px var(--ok)';
+              setTimeout(function () { cell.style.boxShadow = ''; }, 2000);
+            }
+            alert('Next free IP: ' + ip);
+          } else {
+            alert('No free IPs in this subnet.');
+          }
+        });
+    });
+  }
+})();
+</script>
+{% endblock %}

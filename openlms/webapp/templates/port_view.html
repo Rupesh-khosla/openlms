@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% set nav = "tracking" %}
+{% block title %}{{ view.device }} {{ view.port }} — OpenLMS{% endblock %}
+{% block page_title %}{{ view.device }} — {{ view.port }}{% endblock %}
+{% block page_actions %}
+  <a class="btn" href="/tracking">← Back to User Tracking</a>
+{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>Port facts</h2>
+  <div class="facts">
+    <div><span class="muted">Device</span><a href="/devices/{{ view.device_id if view.device_id else '' }}">{{ view.device }}</a></div>
+    <div><span class="muted">Port</span><span class="mono">{{ view.port }}</span></div>
+    <div><span class="muted">Description</span><span>{{ view.description or '—' }}</span></div>
+    <div><span class="muted">Access VLAN</span><span>{{ view.vlan or '—' }}</span></div>
+    <div><span class="muted">Status</span><span>{{ view.admin_status or '—' }} / {{ view.oper_status or '—' }}</span></div>
+    <div><span class="muted">Endpoints learned</span><span>{{ view.endpoints|length }}</span></div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Endpoints on this port</h2>
+  <table><caption class="sr-only">MAC addresses</caption>
+    <thead><tr><th>MAC</th><th>IP (via ARP)</th><th>Hostname</th><th>VLAN</th><th>First seen</th><th>Last seen</th></tr></thead>
+    <tbody>
+    {% for e in view.endpoints %}
+      <tr>
+        <td class="mono">{{ e.mac }}</td>
+        <td class="mono">{{ e.ip or '—' }}</td>
+        <td class="muted">{{ e.hostname or '' }}</td>
+        <td>{{ e.vlan }}</td>
+        <td class="muted small">{{ e.first_seen }}</td>
+        <td class="muted small">{{ e.last_seen }}</td>
+      </tr>
+    {% endfor %}
+<tr><td colspan="6"><div class="empty-state"><div class="empty-title">No MACs currently learned on this port.</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

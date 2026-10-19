@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% set nav = "configs" %}
+{% block title %}Diff v{{ a.version }}→v{{ b.version }} — OpenLMS{% endblock %}
+{% block page_title %}{{ device.name }}: v{{ a.version }} → v{{ b.version }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <pre class="diff">{% for line in diff_text.splitlines() %}{% if line.startswith('+') and not line.startswith('+++') %}<span class="diff-add">{{ line }}</span>
+{% elif line.startswith('-') and not line.startswith('---') %}<span class="diff-del">{{ line }}</span>
+{% elif line.startswith('@@') %}<span class="diff-hunk">{{ line }}</span>
+{% else %}{{ line }}
+{% endif %}{% endfor %}</pre>
+</section>
+<div class="actions">
+  <a class="btn" href="/configs?device_id={{ device.id }}">← Back to history</a>
+</div>
+{% endblock %}

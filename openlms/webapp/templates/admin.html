@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% set nav = "admin" %}
+{% block title %}Admin — OpenLMS{% endblock %}
+{% block page_title %}Administration{% endblock %}
+{% block content %}
+
+<div class="tabs" style="margin-bottom:18px">
+  <a href="#settings" class="{{ 'active' if active_tab == 'settings' or not active_tab }}" data-tab="settings">Settings</a>
+  <a href="#users" class="{{ 'active' if active_tab == 'users' }}" data-tab="users">Users</a>
+  <a href="#credentials" class="{{ 'active' if active_tab == 'credentials' }}" data-tab="credentials">Credentials</a>
+</div>
+
+{% if updated_count is not none %}
+<div class="alert-ok" style="background:rgba(34,197,94,0.15);color:var(--ok);border:1px solid rgba(34,197,94,0.4);border-radius:8px;padding:8px 12px;margin-bottom:12px">
+  {{ updated_count }} setting(s) updated successfully.
+</div>
+{% endif %}
+
+<!-- ===== SETTINGS TAB ===== -->
+<div id="tab-settings" style="{{ '' if active_tab != 'users' and active_tab != 'credentials' else 'display:none' }}">
+  <form method="post" action="/admin/settings/update">
+    {% for group_name, settings in settings_groups.items() %}
+    <section class="panel">
+      <fieldset class="panel-fieldset">
+        <legend class="panel-legend">{{ group_name }}</legend>
+        {% for s in settings %}
+        <div style="margin-bottom:14px">
+          {% if s.type == 'boolean' %}
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" name="setting_{{ s.key }}" value="true"
+                   {{ 'checked' if s.value in ('true', '1', 'yes', 'on') }}>
+            <span style="font-size:13px;color:var(--text)">{{ s.label }}</span>
+          </label>
+          {% elif s.type == 'number' %}
+          <label for="setting-{{ s.key }}" style="display:block;margin-bottom:2px;color:var(--text-muted);font-size:12px">{{ s.label }}</label>
+          <input type="number" id="setting-{{ s.key }}" name="setting_{{ s.key }}" value="{{ s.value }}"
+                 {% if s.min is defined %}min="{{ s.min }}"{% endif %}
+                 {% if s.max is defined %}max="{{ s.max }}"{% endif %}
+                 step="any" style="max-width:200px">
+          {% elif s.type == 'select' %}
+          <label for="setting-{{ s.key }}" style="display:block;margin-bottom:2px;color:var(--text-muted);font-size:12px">{{ s.label }}</label>
+          <select id="setting-{{ s.key }}" name="setting_{{ s.key }}" style="max-width:300px">
+            {% for opt in s.options %}
+            <option value="{{ opt }}" {{ 'selected' if s.value == opt }}>{{ opt }}</option>
+            {% endfor %}
+          </select>
+          {% else %}
+          <label for="setting-{{ s.key }}" style="display:block;margin-bottom:2px;color:var(--text-muted);font-size:12px">{{ s.label }}</label>
+          <input type="text" id="setting-{{ s.key }}" name="setting_{{ s.key }}" value="{{ s.value }}" style="max-width:400px">
+          {% endif %}
+          {% if s.description %}
+          <p style="margin:2px 0 0;font-size:11px;color:var(--text-muted)">{{ s.description }}</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </fieldset>
+    </section>
+    {% endfor %}
+
+    <div style="display:flex;gap:8px;margin-bottom:18px">
+      <button type="submit" class="btn btn-primary">Save all settings</button>
+    </div>
+  </form>
+
+  <!-- DNS-specific section with cache management -->
+  <section class="panel">
+    <h2>DNS Cache</h2>
+    <form method="post" action="/admin/settings/dns" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0">
+        <input type="checkbox" name="enabled" value="1" {{ 'checked' if dns_enabled }}>
+        <span style="font-size:13px;color:var(--text)">Reverse-DNS enrichment active</span>
+      </label>
+      <button class="btn {{ 'btn-primary' if not dns_enabled else 'btn-ghost' }}">{{ 'Enable' if not dns_enabled else 'Save' }}</button>
+      {% if dns_enabled %}<a class="btn btn-ghost" href="/admin/settings/dns/cache/clear">Clear cache ({{ dns_cache_entries }} entries)</a>{% endif %}
+    </form>
+  </section>
+</div>
+
+<!-- ===== USERS TAB ===== -->
+<div id="tab-users" style="{{ '' if active_tab == 'users' else 'display:none' }}">
+  <section class="panel">
+    <h2>Users</h2>
+    <table><caption class="sr-only">Users</caption>
+      <thead><tr><th>Username</th><th>Role</th><th>Last login</th><th></th></tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td>{{ u.username }}</td>
+          <td><span class="badge badge-info">{{ u.role }}</span></td>
+          <td class="muted small">{{ u.last_login or 'never' }}</td>
+          <td>
+            <form method="post" action="/admin/users/delete" style="display:inline" onsubmit="return confirm('Delete user {{ u.username }}?')">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <button class="btn btn-danger btn-mini" title="Delete user" aria-label="Delete user {{ u.username }}">&#10005;</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    <tr><td colspan="4"><div class="empty-state"><div class="empty-title">No users found.</div><div class="empty-hint">Create a user above to grant dashboard access.</div></div></td></tr>
+      </tbody>
+    </table>
+
+    <h3>Change username / password</h3>
+    <form method="post" action="/admin/users/change-password">
+      <label>User
+        <select name="user_id">
+          {% for u in users %}
+          <option value="{{ u.id }}">{{ u.username }} ({{ u.role }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>New username <input name="new_username" placeholder="Leave blank to keep current"></label>
+      <label>New password <input name="new_password" type="password" placeholder="Leave blank to keep current"></label>
+      <label>Role
+        <select name="role">
+          <option value="">Keep current</option>
+          <option value="viewer">viewer</option>
+          <option value="operator">operator</option>
+          <option value="admin">admin</option>
+        </select>
+      </label>
+      <button class="btn btn-primary">Update user</button>
+    </form>
+
+    <h3>Add user</h3>
+    <form method="post" action="/admin/users/add">
+      <label>Username <input name="username" required></label>
+      <label>Password <input name="password" type="password" required></label>
+      <label>Role
+        <select name="role">
+          <option value="viewer">viewer</option>
+          <option value="operator">operator</option>
+          <option value="admin">admin</option>
+        </select>
+      </label>
+      <button class="btn btn-primary">Add user</button>
+    </form>
+  </section>
+</div>
+
+<!-- ===== CREDENTIALS TAB ===== -->
+<div id="tab-credentials" style="{{ '' if active_tab == 'credentials' else 'display:none' }}">
+  <section class="panel">
+    <h2>Device credentials ({{ creds|length }})</h2>
+    <table><caption class="sr-only">Device credentials</caption>
+      <thead><tr><th>Name</th><th>Username</th><th>SNMP RO</th></tr></thead>
+      <tbody>
+      {% for c in creds %}
+        <tr>
+          <td>{{ c.name }}</td>
+          <td>{{ c.username }}</td>
+          <td class="mono">{{ c.snmp_community_ro }}</td>
+        </tr>
+      {% endfor %}
+    <tr><td colspan="3"><div class="empty-state"><div class="empty-title">No device credentials stored.</div><div class="empty-hint">Add credentials to enable config backup and SNMP collection.</div></div></td></tr>
+      </tbody>
+    </table>
+    <p class="muted small">Passwords are stored encrypted (Fernet). They are never displayed again.</p>
+    <h3>Add credential</h3>
+    <form method="post" action="/admin/credentials/add">
+      <label>Name <input name="name" required placeholder="lab-creds"></label>
+      <label>Username <input name="username" required></label>
+      <label>Password <input name="password" type="password" required></label>
+      <label>Enable password <input name="enable_password" type="password"></label>
+      <label>SNMP RO community <input name="snmp_community" value="public"></label>
+      <button class="btn btn-primary">Add credential</button>
+    </form>
+  </section>
+</div>
+
+<script>
+function showTab(name) {
+  document.querySelectorAll('[id^="tab-"]').forEach(el => el.style.display = 'none');
+  document.getElementById('tab-' + name).style.display = '';
+  document.querySelectorAll('.tabs a').forEach(a => a.classList.remove('active'));
+  document.querySelector('.tabs a[href="#' + name + '"]').classList.add('active');
+  history.replaceState(null, '', '#' + name);
+}
+// activate tab from URL hash or default
+(function() {
+  var hash = location.hash.replace('#', '');
+  if (['settings','users','credentials'].includes(hash)) showTab(hash);
+})();
+</script>
+{% endblock %}

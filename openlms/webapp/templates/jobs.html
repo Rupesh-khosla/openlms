@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% set nav = "jobs" %}
+{% block title %}Jobs — OpenLMS{% endblock %}
+{% block page_title %}Scheduled Jobs{% endblock %}
+{% block content %}
+<section class="panel">
+  <table><caption class="sr-only">Jobs</caption>
+    <thead><tr>
+      <th>Job</th><th>Kind</th><th>Schedule</th><th>Approval</th>
+      <th>Last run</th><th>Status</th><th>Actions</th>
+    </tr></thead>
+    <tbody>
+    {% for item in job_data %}
+      {% set j = item.job %}
+      {% set r = item.last_run %}
+      <tr data-job-id="{{ j.id }}">
+        <td>{{ j.name }}</td>
+        <td class="mono small">{{ j.kind }}</td>
+        <td class="mono small">{{ j.schedule or 'manual' }}</td>
+        <td>
+          {% if j.requires_approval %}
+            <span class="badge badge-{{ 'ok' if j.approved else 'warning' }}">{{ 'approved' if j.approved else 'awaiting' }}</span>
+          {% else %}<span class="badge badge-muted">—</span>{% endif %}
+        </td>
+        <td class="muted small">{{ r.started_at | utc_to_local('%m-%d %H:%M') if r else 'never' }}</td>
+        <td>
+          {% if r %}<span class="badge badge-{{ 'ok' if r.status == 'success' else ('critical' if r.status == 'failed' else 'muted') }}">{{ r.status }}</span>{% endif %}
+        </td>
+        <td class="actions">
+          <form class="inline" method="post" action="/jobs/{{ j.id }}/run">
+            <button class="btn btn-mini">Run now</button>
+          </form>
+          {% if j.requires_approval and not j.approved and user.role == 'admin' %}
+          <form class="inline" method="post" action="/jobs/{{ j.id }}/approve">
+            <button class="btn btn-mini btn-primary">Approve</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    <tr><td colspan="7"><div class="empty-state"><div class="empty-title">No jobs configured.</div><div class="empty-hint">Jobs appear here once created or scheduled.</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <h2>Run history (latest 25)</h2>
+  <table><caption class="sr-only">Job runs</caption>
+    <thead><tr><th>Started</th><th>Job</th><th>Status</th><th>Result</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      <tr>
+        <td class="muted small">{{ r.started_at | utc_to_local('%m-%d %H:%M:%S') }}</td>
+        <td>{{ job_names.get(r.job_id, r.job_id) }}</td>
+        <td><span class="badge badge-{{ 'ok' if r.status == 'success' else ('critical' if r.status == 'failed' else 'muted') }}">{{ r.status }}</span></td>
+        <td class="mono small">{{ (r.result or '')[:120] }}</td>
+      </tr>
+    {% endfor %}
+<tr><td colspan="4"><div class="empty-state"><div class="empty-title">No runs yet.</div></div></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

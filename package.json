@@ -1,0 +1,19 @@
+{
+  "name": "lms-server",
+  "version": "1.0.0",
+  "description": "An open, self-contained re-implementation of **Cisco Prime LAN Management Solution (LMS 4.2)** — device discovery & inventory, configuration backup with diffs, health & fault monitoring, **spanning-tree / Layer-2 topology tracking**, compliance checks, reports, and a job scheduler — as a web app with a REST API.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.63.0"
+  }
+}

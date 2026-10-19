@@ -1,0 +1,285 @@
+"""FastAPI application factory."""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import RedirectResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from fastapi_csrf_protect import CsrfProtect
+from pydantic import BaseModel
+from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from starlette.middleware.sessions import SessionMiddleware
+
+from .. import config
+from ..db import init_db, SessionLocal, User
+from ..security import verify_password
+
+# Structured JSON logging
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        log_data = {
+            "timestamp": self.formatTime(record, self.datefmt),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            log_data["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_data)
+
+# Configure JSON logging (console + rotating file so errors survive the console)
+from logging.handlers import RotatingFileHandler
+
+handler = logging.StreamHandler()
+handler.setFormatter(JsonFormatter())
+file_handler = RotatingFileHandler(
+    config.LOG_DIR / "server.jsonl",
+    maxBytes=10 * 1024 * 1024,
+    backupCount=5,
+    encoding="utf-8",
+)
+file_handler.setFormatter(JsonFormatter())
+root_logger = logging.getLogger()
+root_logger.handlers = [handler, file_handler]
+root_logger.setLevel(logging.INFO)
+
+log = logging.getLogger("openlms.webapp")
+
+BASE = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=str(BASE / "templates"))
+
+
+# ---- UTC → local display-time filter for templates ---- #
+from datetime import timezone as _tz
+from ..services.syslog import _timezone_offset as _get_display_tz
+
+def _utc_to_local(dt, fmt='%m-%d %H:%M:%S'):
+    """Convert a naive UTC datetime to the configured display timezone."""
+    if not dt:
+        return ''
+    try:
+        local_tz = _get_display_tz()
+        utc_dt = dt.replace(tzinfo=_tz.utc)
+        local_dt = utc_dt + local_tz.utcoffset(utc_dt)
+        return local_dt.strftime(fmt)
+    except Exception:
+        return dt.strftime(fmt) if dt else ''
+
+templates.env.filters['utc_to_local'] = _utc_to_local
+
+# Rate limiter
+limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
+
+# Prometheus metrics
+REQUEST_COUNT = Counter("http_requests_total", "Total HTTP requests", ["method", "endpoint", "status"])
+REQUEST_LATENCY = Histogram("http_request_duration_seconds", "HTTP request latency", ["method", "endpoint"])
+
+class CsrfSettings(BaseModel):
+    secret_key: str = config.SECRET_KEY
+    cookie_secure: bool = False  # Set to True in production with HTTPS
+    cookie_samesite: str = "lax"
+    cookie_path: str = "/"
+    header_name: str = "X-CSRF-Token"
+    header_type: str = ""
+    methods: set = {"POST", "PUT", "PATCH", "DELETE"}
+    cookie_key: str = "csrf_token"
+
+
+@CsrfProtect.load_config
+def get_csrf_config():
+    return CsrfSettings()
+
+
+def current_user(request: Request) -> User | None:
+    username = request.session.get("user")
+    if not username:
+        return None
+    with SessionLocal() as session:
+        return session.query(User).filter_by(username=username, active=True).first()
+
+
+def login_required(request: Request) -> User:
+    user = current_user(request)
+    if user is None:
+        raise HTTPExceptionRedirect()
+    return user
+
+
+class HTTPExceptionRedirect(Exception):
+    pass
+
+
+def create_app() -> FastAPI:
+    init_db()
+
+    app = FastAPI(title="OpenLMS", version="1.0.0",
+                  docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY)
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+    app.mount("/static", StaticFiles(directory=str(BASE / "static")), name="static")
+
+    @app.exception_handler(HTTPExceptionRedirect)
+    async def _redirect_handler(request: Request, exc: HTTPExceptionRedirect):
+        return RedirectResponse("/login", status_code=303)
+
+    # ---- CSRF Protection --------------------------------------------------- #
+    @app.middleware("http")
+    async def csrf_middleware(request: Request, call_next):
+        # Skip CSRF for safe methods
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return await call_next(request)
+        
+        # Skip CSRF in test mode
+        if getattr(app.state, "testing", False):
+            return await call_next(request)
+        
+# For API endpoints, use header-based CSRF
+        if request.url.path.startswith("/api/"):
+            csrf_protect = CsrfProtect()
+            try:
+                await csrf_protect.validate_csrf(request)
+            except Exception as e:
+                from fastapi.responses import JSONResponse
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": f"CSRF validation failed: {str(e)}"}
+                )
+        
+        response = await call_next(request)
+        return response
+
+    # ---- Metrics Middleware ------------------------------------------------ #
+    @app.middleware("http")
+    async def metrics_middleware(request: Request, call_next):
+        start_time = time.time()
+        response = await call_next(request)
+        duration = time.time() - start_time
+        
+        endpoint = request.url.path
+        method = request.method
+        status = response.status_code
+        
+        REQUEST_COUNT.labels(method=method, endpoint=endpoint, status=status).inc()
+        REQUEST_LATENCY.labels(method=method, endpoint=endpoint).observe(duration)
+        
+        return response
+
+    @app.exception_handler(HTTPExceptionRedirect)
+    async def _redirect_handler(request: Request, exc: HTTPExceptionRedirect):
+        return RedirectResponse("/login", status_code=303)
+
+    # ---- Health Check Endpoint --------------------------------------------- #
+    @app.get("/health")
+    async def health_check():
+        """Health check endpoint for load balancers and monitoring."""
+        try:
+            from sqlalchemy import text
+            with SessionLocal() as session:
+                # Check database connectivity
+                session.execute(text("SELECT 1"))
+                db_status = "healthy"
+        except Exception as e:
+            log.warning("Health check database error: %s", e)
+            db_status = "unhealthy"
+        
+        # Check if scheduler is running
+        try:
+            from ..services import jobs
+            scheduler_running = bool(
+                jobs.scheduler
+                and getattr(jobs.scheduler, "running", False)
+            )
+        except Exception:
+            scheduler_running = False
+        
+        healthy = db_status == "healthy" and scheduler_running
+        status_code = 200 if healthy else 503
+        
+        return JSONResponse(
+            status_code=status_code,
+            content={
+                "status": "healthy" if healthy else "unhealthy",
+                "database": db_status,
+                "scheduler": "running" if scheduler_running else "stopped",
+                "version": "1.0.0",
+            },
+        )
+
+    # ---- Metrics Endpoint -------------------------------------------------- #
+    @app.get("/metrics")
+    async def metrics():
+        """Prometheus metrics endpoint."""
+        return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    # ---- API routers ----------------------------------------------------- #
+    from .routes_api import router as api_router
+    from .routes_ui import router as ui_router
+    app.include_router(api_router, prefix="/api")
+    app.include_router(ui_router)
+
+    # ---- background services --------------------------------------------- #
+    @app.on_event("startup")
+    async def _startup() -> None:
+        from ..services import syslog, jobs, ping_service
+
+        try:
+            syslog.start_listener(config.SYSLOG_BIND, config.SYSLOG_PORT)
+            log.info("syslog listener on udp/%d", config.SYSLOG_PORT)
+        except OSError as exc:
+            log.warning("syslog listener not started: %s", exc)
+        jobs.scheduler.start()
+        log.info("job scheduler started")
+
+        # Background RCA services race with tests; skip when testing.
+        if not getattr(app.state, "testing", False):
+            from ..rca import start_rca_worker, start_realtime, seed_memory
+
+            start_rca_worker()
+            log.info("RCA worker started")
+            try:
+                start_realtime()
+                log.info("RCA realtime subscriber started")
+            except Exception as exc:
+                log.warning("RCA realtime not started: %s", exc)
+            try:
+                from ..db import SessionLocal
+                with SessionLocal() as session:
+                    n = seed_memory(session)
+                log.info("RCA memory seeded: %d incidents", n)
+            except Exception as exc:
+                log.warning("RCA memory seed failed: %s", exc)
+            try:
+                from ..rca import get_topology_graph
+                g = get_topology_graph(force=True)
+                log.info("RCA topology graph: %d nodes, %d edges", g.device_count, g.edge_count)
+            except Exception as exc:
+                log.warning("RCA topology build failed: %s", exc)
+
+        ping_service.start_ping_service()
+        log.info("ping service started")
+
+    @app.on_event("shutdown")
+    async def _shutdown() -> None:
+        from ..services import jobs, ping_service
+        jobs.scheduler.stop()
+        if not getattr(app.state, "testing", False):
+            from ..rca import stop_rca_worker, stop_realtime
+            stop_rca_worker()
+            try:
+                stop_realtime()
+            except Exception:
+                pass
+        ping_service.stop_ping_service()
+        log.info("services stopped")
+
+    return app

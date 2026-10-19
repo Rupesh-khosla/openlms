@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+{% set nav = "topology" %}
+{% block title %}Topology &amp; STP — OpenLMS{% endblock %}
+{% block page_title %}Topology &amp; Spanning Tree{% endblock %}
+{% block page_actions %}
+  <button class="btn btn-primary" data-topo="collect" id="collect-all-btn">Collect All Devices</button>
+  <a class="btn" href="/api/topology/graph" target="_blank">Graph JSON</a>
+{% endblock %}
+{% block content %}
+<style>
+  .topo-graph { background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 8px; height: 600px; padding: 0; overflow: hidden; position: relative; }
+  .topo-graph svg { width: 100%; height: 100%; display: block; }
+  .topo-controls { position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; gap: 4px; }
+  .topo-controls button { background: var(--bg-panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+  .topo-controls button:hover { background: var(--accent); color: #fff; }
+  .topo-tooltip { position: absolute; background: rgba(15,23,42,0.95); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; font-size: 12px; color: var(--text); pointer-events: none; z-index: 20; display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.5); max-width: 260px; }
+  .topo-tooltip .tt-name { font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+  .topo-tooltip .tt-ip { color: var(--text-muted); font-family: var(--mono); font-size: 11px; }
+  .topo-tooltip .tt-role { color: var(--accent); font-size: 11px; margin-top: 2px; }
+  .topo-tooltip .tt-status { margin-top: 2px; }
+  .topo-legend { position: absolute; bottom: 8px; left: 8px; z-index: 10; display: flex; gap: 14px; font-size: 11px; color: var(--text-muted); background: rgba(15,23,42,0.7); padding: 4px 10px; border-radius: 6px; }
+  .topo-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .topo-legend .leg-up::before { background: var(--ok); }
+  .topo-legend .leg-down::before { background: var(--crit); }
+  .topo-legend .leg-unknown::before { background: #6b7280; }
+  /* light theme: flip the dark translucent chips + node labels (dark values above stay default) */
+  html[data-theme=light] .topo-tooltip { background: rgba(255,255,255,0.97); box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+  html[data-theme=light] .topo-legend { background: rgba(255,255,255,0.92); border: 1px solid var(--border); }
+  html[data-theme=light] .topo-graph text { fill: #2c3540; }
+</style>
+
+<section class="panel">
+  <h2>Layer-2 map (CDP)</h2>
+  <div id="topo-graph" class="topo-graph">
+    <div class="topo-controls">
+      <button data-topo="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+      <button data-topo="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+      <button data-topo="zoom-reset" title="Reset view" aria-label="Reset view">⌂</button>
+      <button data-topo="labels">Labels</button>
+    </div>
+    <div class="topo-tooltip" id="topo-tooltip"></div>
+    <div class="topo-legend">
+      <span class="leg-up">Up</span>
+      <span class="leg-down">Down</span>
+      <span class="leg-unknown">Unknown</span>
+    </div>
+  </div>
+  <p class="muted small">Drag nodes to rearrange. Scroll to zoom. Click a device for details.</p>
+</section>
+
+<div class="grid-2">
+  <section class="panel">
+    <h2>STP root table</h2>
+    {% if stp %}
+    <table><caption class="sr-only">STP status</caption>
+      <thead><tr><th>Device</th><th>VLAN</th><th>Root bridge</th><th>Root prio</th><th>Root cost</th><th>Root port</th><th>Local prio</th><th>Root</th><th>Updated</th><th>TCs</th></tr></thead>
+      <tbody>
+      {% for s in stp %}
+        <tr>
+          <td>{{ s.device }}</td>
+          <td>{{ s.vlan }}</td>
+          <td>{% if s.root_name %}{{ s.root_name }} {% endif %}<span class="mono">{{ s.root_mac or '—' }}</span></td>
+          <td>{{ s.root_priority if s.root_priority is not none else '—' }}</td>
+          <td>{{ s.root_cost if s.root_cost is not none else '—' }}</td>
+          <td class="mono">{{ s.root_port or '—' }}</td>
+          <td>{{ s.local_priority if s.local_priority is not none else '—' }}</td>
+          <td>{{ '✔ root' if s.is_root else '' }}</td>
+          <td>{% if s.stale %}⚠ {% endif %}{{ s.updated_age }}</td>
+          <td>{{ s.topology_changes }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">No STP data collected yet. Use Topology → Collect or the STP job.</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>Change timeline</h2>
+    {% if events %}
+    <ul class="timeline">
+      {% for e in events %}
+      <li>
+        <span class="badge badge-{{ e.severity }}">{{ e.kind_label }}</span>
+        {% if e.group %}
+        <strong>{{ e.group_summary }}</strong>
+        <details class="rca-details">
+          <summary>{{ e.count }} events — show detail</summary>
+          <ul>
+            {% for m in e.members %}
+            <li>{{ m.short }}</li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% else %}
+        {{ e.short }}
+        {% if e.detail %}<details class="rca-details"><summary>detail</summary>{{ e.detail }}</details>{% endif %}
+        {% endif %}
+        <span class="muted">
+          {{ e.occurred_at | utc_to_local('%m-%d %H:%M:%S') }}
+          {%- if e.device %} · observed on <a href="/devices/{{ e.device_id }}">{{ e.device }}</a>{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">No topology changes recorded.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function collectAll() {
+    const btn = document.getElementById('collect-all-btn');
+    btn.disabled = true;
+    btn.textContent = 'Starting collection...';
+    var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    try {
+        // Fire-and-forget: start background collection
+        var resp = await fetch('/api/stp/collect?all=true', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+            credentials: 'include'
+        });
+        var data = await resp.json();
+        if (data.status === 'already_running') {
+            alert('A collection is already running. Please wait.');
+            btn.disabled = false;
+            btn.textContent = 'Collect All Devices';
+            return;
+        }
+        if (data.status === 'skipped') {
+            alert('Skipped: ' + data.reason);
+            btn.disabled = false;
+            btn.textContent = 'Collect All Devices';
+            return;
+        }
+        // Poll for completion
+        btn.textContent = 'Collecting... (0 devices done)';
+        await pollCollectionStatus(btn, csrfToken);
+    } catch (err) {
+        alert('Collection failed: ' + err.message);
+        btn.disabled = false;
+        btn.textContent = 'Collect All Devices';
+    }
+}
+
+async function pollCollectionStatus(btn, csrfToken) {
+    while (true) {
+        await new Promise(function(resolve) { setTimeout(resolve, 5000); });
+        try {
+            var resp = await fetch('/api/stp/collect/status', {
+                headers: { 'X-CSRF-Token': csrfToken },
+                credentials: 'include'
+            });
+            var status = await resp.json();
+            if (status.running) {
+                var p = status.progress || {};
+                var done = (p.stp_done || 0) + (p.nbr_done || 0);
+                var total = (p.total || 0) * 2;
+                btn.textContent = 'Collecting... (' + done + '/' + total + ' done)';
+            } else {
+                // Done
+                var result = status.result || {};
+                var stpOk = Object.values(result.stp || {}).filter(function(v) { return v.status === 'ok'; }).length;
+                var nbrOk = Object.values(result.neighbors || {}).filter(function(v) { return v.status === 'ok'; }).length;
+                alert('Collection complete!\nSTP: ' + stpOk + ' devices\nNeighbors: ' + nbrOk + ' devices\n\nRefreshing page...');
+                location.reload();
+                return;
+            }
+        } catch (err) {
+            // Silently retry on network errors
+        }
+    }
+}
+</script>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+(function() {
+  var container = document.getElementById('topo-graph');
+  var tooltip = document.getElementById('topo-tooltip');
+  var W = container.clientWidth || 960;
+  var H = container.clientHeight || 600;
+  var showLabels = true;
+  var simulation, svg, g, linkGroup, nodeGroup, labelGroup, zoomBehavior;
+
+  fetch('/api/topology/graph').then(function(r) { return r.json(); }).then(function(graph) {
+    if (!graph.nodes.length) {
+      container.innerHTML = '<span class="muted" style="display:flex;align-items:center;justify-content:center;height:100%">No devices yet.</span>';
+      return;
+    }
+
+    svg = d3.select('#topo-graph').append('svg').attr('width', W).attr('height', H);
+    g = svg.append('g');
+    linkGroup = g.append('g');
+    nodeGroup = g.append('g');
+    labelGroup = g.append('g');
+
+    zoomBehavior = d3.zoom()
+      .scaleExtent([0.05, 10])
+      .on('zoom', function(event) { g.attr('transform', event.transform); });
+    svg.call(zoomBehavior);
+
+    svg.call(zoomBehavior.transform, d3.zoomIdentity.translate(W/2, H/2).scale(0.5).translate(-W/2, -H/2));
+
+    var links = graph.links.map(function(l) {
+      return { source: l.source, target: l.target, source_port: l.source_port || '', target_port: l.target_port || '' };
+    });
+
+    var nodeCount = graph.nodes.length;
+    var chargeStrength = nodeCount > 100 ? -250 : (nodeCount > 30 ? -150 : -100);
+    var linkDistance = nodeCount > 100 ? 100 : 60;
+
+    simulation = d3.forceSimulation(graph.nodes)
+      .force('link', d3.forceLink(links).id(function(d) { return d.id; }).distance(linkDistance))
+      .force('charge', d3.forceManyBody().strength(chargeStrength))
+      .force('center', d3.forceCenter(W / 2, H / 2))
+      .force('collision', d3.forceCollide().radius(function(d) { return d.role === 'core' ? 14 : 10; }))
+      .force('x', d3.forceX(W / 2).strength(0.03))
+      .force('y', d3.forceY(H / 2).strength(0.03));
+
+    var link = linkGroup.selectAll('line').data(links).join('line')
+      .attr('stroke', '#374151')
+      .attr('stroke-width', 1.5)
+      .attr('stroke-opacity', 0.5);
+
+    var nodeRadius = function(d) {
+      if (d.role === 'core') return 10;
+      if (d.role === 'distribution') return 8;
+      return 6;
+    };
+
+    var node = nodeGroup.selectAll('circle').data(graph.nodes).join('circle')
+      .attr('r', nodeRadius)
+      .style('fill', function(d) { return d.status === 'up' ? 'var(--ok)' : (d.status === 'down' ? 'var(--crit)' : '#6b7280'); })
+      .attr('stroke', 'none')
+      .attr('cursor', 'grab')
+      .on('mouseover', function(event, d) {
+        tooltip.style.display = 'block';
+        tooltip.innerHTML = '<div class="tt-name">' + d.name + '</div>' +
+          '<div class="tt-ip">' + d.ip + '</div>' +
+          '<div class="tt-role">' + (d.role || 'device') + '</div>' +
+          '<div class="tt-status">Status: <strong>' + d.status + '</strong></div>';
+      })
+      .on('mousemove', function(event) {
+        var rect = container.getBoundingClientRect();
+        var tx = event.clientX - rect.left + 15;
+        var ty = event.clientY - rect.top - 10;
+        if (tx + 200 > W) tx = tx - 220;
+        tooltip.style.left = tx + 'px';
+        tooltip.style.top = ty + 'px';
+      })
+      .on('mouseout', function() { tooltip.style.display = 'none'; })
+      .call(d3.drag()
+        .on('start', function(event, d) {
+          if (!event.active) simulation.alphaTarget(0.3).restart();
+          d.fx = d.x; d.fy = d.y;
+        })
+        .on('drag', function(event, d) { d.fx = event.x; d.fy = event.y; })
+        .on('end', function(event, d) {
+          if (!event.active) simulation.alphaTarget(0);
+          d.fx = null; d.fy = null;
+        })
+      );
+
+    var labelFontSize = nodeCount > 100 ? 7 : (nodeCount > 30 ? 9 : 11);
+    var label = labelGroup.selectAll('text').data(graph.nodes).join('text')
+      .text(function(d) { return d.name; })
+      .attr('fill', '#cbd5e1')
+      .attr('font-size', labelFontSize)
+      .attr('text-anchor', 'middle')
+      .attr('dy', function(d) { return nodeRadius(d) + 14; })
+      .attr('pointer-events', 'none');
+
+    simulation.on('tick', function() {
+      link.attr('x1', function(d) { return d.source.x; }).attr('y1', function(d) { return d.source.y; })
+          .attr('x2', function(d) { return d.target.x; }).attr('y2', function(d) { return d.target.y; });
+      node.attr('cx', function(d) { return d.x; }).attr('cy', function(d) { return d.y; });
+      label.attr('x', function(d) { return d.x; }).attr('y', function(d) { return d.y; });
+    });
+
+    window.topoZoomIn = function() { svg.transition().duration(300).call(zoomBehavior.scaleBy, 1.5); };
+    window.topoZoomOut = function() { svg.transition().duration(300).call(zoomBehavior.scaleBy, 0.67); };
+    window.topoZoomReset = function() { svg.transition().duration(500).call(zoomBehavior.transform, d3.zoomIdentity.translate(W/2, H/2).scale(0.5).translate(-W/2, -H/2)); };
+    window.topoToggleLabels = function() {
+      showLabels = !showLabels;
+      labelGroup.style('display', showLabels ? null : 'none');
+    };
+  }).catch(function() {
+    container.innerHTML = '<span class="muted" style="display:flex;align-items:center;justify-content:center;height:100%">Graph unavailable (API error).</span>';
+  });
+})();
+</script>
+{% endblock %}

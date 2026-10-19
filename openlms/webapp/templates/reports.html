@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% set nav = "reports" %}
+{% block title %}Reports — OpenLMS{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block page_actions %}
+  <a class="btn" href="/api/reports/{{ current }}?format=csv">⬇ CSV</a>
+  <a class="btn" href="/api/reports/{{ current }}?format=json" target="_blank">JSON</a>
+{% endblock %}
+{% block content %}
+<div class="tabs">
+  {% for t in types %}
+  <a class="{{ 'active' if t == current }}" href="/reports?type={{ t }}">{{ t.replace('_', ' ') }}</a>
+  {% endfor %}
+</div>
+
+<section class="panel">
+  <h2>{{ current.replace('_', ' ') }} — {{ result.count }} rows</h2>
+  {% if result.rows %}
+  <table><caption class="sr-only">Report data</caption>
+    <thead><tr>{% for col in result.rows[0].keys() %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in result.rows[:100] %}
+      <tr>{% for col, val in row.items() %}<td class="{{ 'mono' if col in ('mgmt_ip','serial','os_version','root_mac') }}">{{ val }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if result.count > 100 %}<p class="muted">Showing first 100 of {{ result.count }} — download CSV for full data.</p>{% endif %}
+  {% else %}
+  <p class="muted">No data for this report yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

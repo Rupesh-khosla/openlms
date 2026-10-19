@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  openlms:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: openlms:latest
+    container_name: openlms
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENLMS_HOST=0.0.0.0
+      - OPENLMS_PORT=8000
+      - OPENLMS_DATA_DIR=/app/data
+      - OPENLMS_SECRET_KEY=${OPENLMS_SECRET_KEY}
+      - OPENLMS_ADMIN_PASSWORD=${OPENLMS_ADMIN_PASSWORD}
+      - OPENLMS_DATABASE_URL=postgresql://openlms:${POSTGRES_PASSWORD}@postgres:5432/openlms
+      - OPENLMS_DB_POOL_SIZE=10
+      - OPENLMS_DB_MAX_OVERFLOW=20
+      - OPENLMS_DB_POOL_TIMEOUT=30
+      - OPENLMS_DB_POOL_RECYCLE=1800
+      - OPENLMS_SECRET_KEY=${OPENLMS_SECRET_KEY}
+      - OPENLMS_ADMIN_PASSWORD=${OPENLMS_ADMIN_PASSWORD}
+      - OPENLMS_SYSLOG_PORT=5140
+      - OPENLMS_SYSLOG_BIND=0.0.0.0
+      - OPENLMS_POLL_INTERVAL=60
+      - OPENLMS_STP_POLL_INTERVAL=120
+      - OPENLMS_TRACKING_INTERVAL=300
+      - OPENLMS_ROUTE_INTERVAL=600
+    volumes:
+      - openlms_data:/app/data
+      - openlms_configs:/app/configs
+      - openlms_backups:/app/backups
+      - openlms_logs:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: openlms-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: openlms
+      POSTGRES_USER: openlms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openlms -d openlms"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  nginx:
+    image: nginx:alpine
+    container_name: openlms-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - openlms
+    restart: unless-stopped
+
+volumes:
+  openlms_data:
+  openlms_configs:
+  openlms_backups:
+  openlms_logs:
+  postgres_data:

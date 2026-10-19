@@ -1,0 +1,35 @@
+<tr>
+  <td><a href="/devices/{{ d.id }}">{{ d.name }}</a>
+    {% if d.role %}<span class="badge badge-muted" title="Tier ({{ d.role_source or 'auto' }})">{{ d.role }}</span>{% endif %}
+  </td>
+  <td class="mono">{{ d.mgmt_ip }}</td>
+  <td>{{ d.model or '—' }}</td>
+  <td class="mono">{{ d.os_version or '—' }}</td>
+  <td>
+    <span class="badge badge-{{ 'ok' if d.status == 'up' else ('critical' if d.status == 'down' else 'muted') }}">{{ d.status }}</span>
+    <span class="badge badge-info">{{ d.source }}</span>
+  </td>
+  <td class="muted">{{ d.last_backup | utc_to_local('%m-%d %H:%M') if d.last_backup else 'never' }}</td>
+  <td>
+    {% if d.consecutive_failures and d.consecutive_failures > 0 %}
+      <span class="badge badge-warning" title="Failed {{ d.consecutive_failures }}x, retry at {{ d.next_retry_at | utc_to_local('%H:%M') if d.next_retry_at else 'N/A' }}">
+        #{{ d.consecutive_failures }} → {{ d.next_retry_at | utc_to_local('%H:%M') if d.next_retry_at else 'N/A' }}
+      </span>
+      <form class="inline" hx-post="/devices/{{ d.id }}/reset-backoff" hx-target="closest tr" hx-swap="outerHTML" style="display:inline">
+        <button class="btn btn-mini" title="Reset backoff and retry now">Reset</button>
+      </form>
+    {% else %}
+      <span class="muted">—</span>
+    {% endif %}
+  </td>
+  <td>
+    <form class="inline" hx-post="/devices/{{ d.id }}/sync" hx-target="closest tr" hx-swap="outerHTML">
+      <button class="btn btn-mini" title="Re-sync inventory">Sync</button>
+    </form>
+  </td>
+  <td>
+    <form class="inline" hx-post="/devices/{{ d.id }}/delete" hx-target="closest tr" hx-swap="outerHTML swap:1s" onsubmit="return confirm('Delete {{ d.name }} ({{ d.mgmt_ip }})? This cannot be undone.');">
+      <button class="btn btn-mini btn-danger" title="Delete device permanently">Delete</button>
+    </form>
+  </td>
+</tr>

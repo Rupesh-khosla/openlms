@@ -1,0 +1,339 @@
+"""Web app + REST API tests."""
+from __future__ import annotations
+
+import json
+import time
+
+from openlms.db import Device, SessionLocal
+
+
+def _device_id(name: str) -> int:
+    with SessionLocal() as session:
+        return session.query(Device).filter_by(name=name).first().id
+
+
+def test_unauthenticated_redirects(client):
+    client.cookies.clear()
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code in (303, 401)
+
+
+def test_login_logout_flow(client):
+    r = client.post("/api/auth/login",
+                    json={"username": "admin", "password": "wrong"})
+    assert r.status_code == 401
+    r = client.post("/api/auth/login",
+                    json={"username": "admin", "password": "admin123"})
+    assert r.status_code == 200
+    me = client.get("/api/auth/me").json()
+    assert me["role"] == "admin"
+    r = client.post("/api/auth/logout")
+    assert r.status_code == 200
+
+
+def test_devices_api(seeded, client):
+    from openlms.services import poller
+    devices = client.get("/api/devices").json()
+    assert len(devices) == 8
+    names = {d["name"] for d in devices}
+    assert "core-sw-01" in names
+    dev_id = _device_id("core-sw-01")
+    # Ensure the device is polled to get interfaces
+    poller.poll_device(dev_id)
+    detail = client.get(f"/api/devices/{dev_id}").json()
+    assert detail["interfaces"], "interfaces should be synced"
+    assert detail["neighbors"], "neighbors should be synced"
+
+
+def test_device_add_and_delete(client):
+    payload = {"name": "lab-sw-99", "mgmt_ip": "10.99.0.1", "platform": "ios"}
+    r = client.post("/api/devices", json=payload)
+    assert r.status_code == 200
+    created = r.json()
+    assert created["name"] == "lab-sw-99"
+    r = client.delete(f"/api/devices/{created['id']}")
+    assert r.status_code == 200
+    assert client.get("/api/devices").json()  # still reachable
+    names = [d["name"] for d in client.get("/api/devices").json()]
+    assert "lab-sw-99" not in names
+
+
+def test_alerts_ack_flow(fleet, client):
+    from openlms.services.syslog import ingest_line
+    # Use a known device IP from the seeded fleet (core-sw-01)
+    ingest_line("seq: 123: *Mar  1 10:20:30.456: %LINK-3-UPDOWN: Interface Gi0/5, changed state to down", source_ip="10.10.0.2")
+    alerts = client.get("/api/alerts?status=active").json()
+    assert any(a["kind"] == "interface_down" for a in alerts)
+    target = next(a for a in alerts if a["kind"] == "interface_down")
+    r = client.post(f"/api/alerts/{target['id']}/ack",
+                    json={"acknowledged_by": "tester"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "acknowledged"
+
+
+def test_topology_graph_api(seeded, client):
+    g = client.get("/api/topology/graph").json()
+    assert len(g["nodes"]) == 8
+    assert len(g["links"]) >= 6
+    events = client.get("/api/topology/events").json()
+    assert isinstance(events, list)
+
+
+def test_stp_api(seeded, client):
+    rows = client.get("/api/stp").json()
+    assert rows, "STP instances should exist after seeding"
+    root_rows = [r for r in rows if r["is_root"]]
+    assert root_rows, "at least one root instance expected"
+
+
+def test_compliance_api(seeded, client):
+    run = client.post("/api/compliance/run").json()
+    assert run["checked"] > 0
+    results = client.get("/api/compliance/results").json()
+    assert results
+    assert all(isinstance(r["compliant"], bool) for r in results)
+
+
+def test_reports_api(seeded, client):
+    r = client.get("/api/reports/inventory")
+    assert r.status_code == 200
+    assert r.json()["count"] == 8
+    r = client.get("/api/reports/inventory?format=csv")
+    assert r.status_code == 200
+    assert "core-sw-01" in r.text
+    assert r.headers["content-type"].startswith("text/csv")
+
+
+def test_jobs_api_and_run(seeded, client):
+    jobs = client.get("/api/jobs").json()
+    assert jobs, "default jobs should be seeded"
+    backup_job = next(j for j in jobs if j["kind"] == "backup")
+    r = client.post(f"/api/jobs/{backup_job['id']}/run")
+    assert r.status_code == 200
+    assert r.json()["status"] == "success"
+    runs = client.get(f"/api/jobs/{backup_job['id']}/runs").json()
+    assert runs and runs[0]["status"] == "success"
+
+
+def test_ui_pages_render(seeded, client):
+    for path in ("/", "/devices", "/configs", "/topology", "/alerts",
+                 "/syslog", "/compliance", "/reports", "/jobs", "/admin"):
+        r = client.get(path)
+        assert r.status_code == 200, f"{path} failed: {r.status_code}"
+        assert b"OpenLMS" in r.content or b"openlms" in r.content.lower()
+
+
+def test_alerts_page_tiles_and_filters(seeded, client):
+    from openlms.services.syslog import ingest_line
+    ingest_line(
+        "seq: 1: *Mar 1 10:00:00: %LINK-3-UPDOWN: Interface Gi0/1, changed state to down",
+        source_ip="10.10.0.2",
+    )
+    r = client.get("/alerts")
+    assert r.status_code == 200
+    assert b"tile-value" in r.content
+    assert b"Active" in r.content and b"Critical" in r.content
+    r = client.get("/alerts?status=active")
+    assert r.status_code == 200
+    r = client.get("/alerts?severity=critical")
+    assert r.status_code == 200
+    r = client.get("/alerts?q=nonexistent-xyz-abc")
+    assert r.status_code == 200
+    assert b"No alerts match these filters." in r.content
+
+
+def test_alerts_device_id_deep_link(seeded, client):
+    from openlms.services.syslog import ingest_line
+    ingest_line(
+        "seq: 2: *Mar 1 10:01:00: %LINK-3-UPDOWN: Interface Gi0/2, changed state to down",
+        source_ip="10.10.0.2",
+    )
+    dev_id = _device_id("core-sw-01")
+    r = client.get(f"/alerts?device_id={dev_id}")
+    assert r.status_code == 200
+    assert b"Interface down" in r.content or b"interface_down" in r.content
+
+
+def test_alerts_api_filters(seeded, client):
+    from openlms.services.syslog import ingest_line
+    ingest_line(
+        "seq: 3: *Mar 1 10:02:00: %LINK-3-UPDOWN: Interface Gi0/3, changed state to down",
+        source_ip="10.10.0.2",
+    )
+    all_rows = client.get("/api/alerts").json()
+    assert isinstance(all_rows, list)
+    active = client.get("/api/alerts?status=active").json()
+    assert all(a["status"] == "active" for a in active)
+    assert all("acknowledged_by" in a for a in all_rows)
+    assert all("finding_status" in a for a in all_rows)
+    dev_id = _device_id("core-sw-01")
+    by_dev = client.get(f"/api/alerts?device_id={dev_id}").json()
+    assert all(a["device_id"] == dev_id for a in by_dev)
+    q = client.get("/api/alerts?q=interface").json()
+    assert any("interface" in (a["kind"] or "") or "interface" in (a["message"] or "").lower()
+               for a in q)
+
+
+def test_syslog_page_and_api_filters(seeded, client):
+    from openlms.services.syslog import ingest_line
+    ingest_line(
+        "seq: 4: *Mar 1 10:03:00: %LINK-3-UPDOWN: Interface Gi0/4, changed state to down",
+        source_ip="10.10.0.2",
+    )
+    r = client.get("/syslog")
+    assert r.status_code == 200
+    assert b"tile-value" in r.content
+    assert b"sev-badge" in r.content
+    # page-local light-theme style block should be gone
+    assert b".sev-critical { background: #dc2626" not in r.content
+
+    r = client.get("/syslog?severity=critical")
+    assert r.status_code == 200
+    r = client.get("/syslog?severity=warning")
+    assert r.status_code == 200
+    r = client.get("/syslog?q=no-such-log-xyz")
+    assert r.status_code == 200
+    assert b"No syslog matches these filters." in r.content
+
+    rows = client.get("/api/syslog?limit=50").json()
+    assert isinstance(rows, list) and rows
+    assert all("device_name" in m for m in rows)
+    crit = client.get("/api/syslog?severity=critical").json()
+    assert all(m["severity"] is None or m["severity"] <= 2 for m in crit)
+    warn = client.get("/api/syslog?severity=warning").json()
+    assert all(m["severity"] is None or (3 <= m["severity"] <= 4) for m in warn)
+    dev_id = _device_id("core-sw-01")
+    by_dev = client.get(f"/api/syslog?device_id={dev_id}").json()
+    assert all(m["device_id"] == dev_id for m in by_dev)
+    q = client.get("/api/syslog?q=LINK").json()
+    assert any("LINK" in (m.get("message") or "") for m in q)
+
+
+def test_syslog_ingest_api(seeded, client):
+    # one line, no explicit device (test client IP matches no mgmt_ip)
+    r = client.post(
+        "/api/syslog/ingest",
+        content="<189>1 2026-09-09T10:30:00Z switch1 %LINK-3-UPDOWN: "
+                "Interface Gi0/9, changed state to down",
+        headers={"Content-Type": "text/plain"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["ingested"] == 1
+
+    # explicit device attribution + multi-line body
+    dev_id = _device_id("core-sw-01")
+    r = client.post(
+        f"/api/syslog/ingest?device_id={dev_id}",
+        content="%LINEPROTO-5-UPDOWN: Line protocol on Interface Gi0/10, "
+                "changed state to down\n"
+                "%SYS-5-CONFIG_I: Configured from console by tester\n",
+        headers={"Content-Type": "text/plain"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["ingested"] == 2
+    rows = client.get(f"/api/syslog?device_id={dev_id}&limit=200").json()
+    ids = {m["id"] for m in rows}
+    assert set(r.json()["ids"]) <= ids
+
+    # empty body -> 400, unknown device -> 404
+    assert client.post("/api/syslog/ingest", content="",
+                       headers={"Content-Type": "text/plain"}).status_code == 400
+    assert client.post(
+        "/api/syslog/ingest?device_id=999999", content="x",
+        headers={"Content-Type": "text/plain"},
+    ).status_code == 404
+
+
+def test_device_detail_page(seeded, client):
+    dev_id = _device_id("core-sw-01")
+    r = client.get(f"/devices/{dev_id}")
+    assert r.status_code == 200
+    assert b"core-sw-01" in r.content
+
+
+def _meta_interval(html: bytes) -> str:
+    import re
+    m = re.search(rb'name="auto-refresh-interval"\s+content="([^"]*)"', html)
+    assert m, "auto-refresh-interval meta tag missing"
+    return m.group(1).decode()
+
+
+def test_auto_refresh_meta_default(client):
+    from openlms.services import settings as settings_svc
+    settings_svc.set_setting("ui.auto_refresh_seconds", "30")
+    r = client.get("/")
+    assert r.status_code == 200
+    assert _meta_interval(r.content) == "30"
+    r = client.get("/alerts")
+    assert _meta_interval(r.content) == "30"
+
+
+def test_auto_refresh_meta_respects_setting(client):
+    from openlms.services import settings as settings_svc
+    settings_svc.set_setting("ui.auto_refresh_seconds", "0")
+    try:
+        r = client.get("/")
+        assert _meta_interval(r.content) == "0"
+        settings_svc.set_setting("ui.auto_refresh_seconds", "10")
+        r = client.get("/devices")
+        assert _meta_interval(r.content) == "10"
+    finally:
+        settings_svc.set_setting("ui.auto_refresh_seconds", "30")
+
+
+def test_auto_refresh_setting_in_registry():
+    from openlms.services import settings as settings_svc
+    reg = settings_svc.get_registry()
+    assert "ui.auto_refresh_seconds" in reg
+    meta = reg["ui.auto_refresh_seconds"]
+    assert meta["type"] == "number"
+    assert meta["group"] == "UI"
+    assert meta["default"] == "30"
+    # login page must not include openlms.js (no auto-refresh there)
+    # registry must be listed in admin settings groups
+    groups = settings_svc.get_settings_by_group()
+    assert "UI" in groups
+    assert any(s["key"] == "ui.auto_refresh_seconds" for s in groups["UI"])
+
+
+def test_auto_refresh_js_wired(client):
+    js = client.get("/static/openlms.js")
+    assert js.status_code == 200
+    body = js.content
+    assert b"auto-refresh-interval" in body
+    assert b"softRefresh" in body
+    assert b"openlms:refreshed" in body
+
+
+def test_asset_hard_refresh_wired(client):
+    page = client.get("/")
+    assert page.status_code == 200
+    body = page.content
+    assert b'name="app-revision"' in body
+    assert b"/static/openlms.css?v=" in body
+    assert b"/static/openlms.js?v=" in body
+    js = client.get("/static/openlms.js")
+    assert b"app-revision" in js.content
+    assert b"_pendingHardReload" in js.content
+
+
+def test_compute_app_revision_changes_with_assets(tmp_path):
+    from openlms.webapp.routes_ui import compute_app_revision
+
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "a.css").write_text("body{}")
+    base = tmp_path / "base.html"
+    base.write_text("<html></html>")
+
+    rev1 = compute_app_revision(static, base)
+    assert rev1 == compute_app_revision(static, base)
+    assert len(rev1) == 12
+
+    (static / "a.css").write_text("body{color:red}")
+    rev2 = compute_app_revision(static, base)
+    assert rev2 != rev1
+
+    base.write_text("<html><!-- changed --></html>")
+    rev3 = compute_app_revision(static, base)
+    assert rev3 != rev2

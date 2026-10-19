@@ -1,0 +1,18 @@
+<span id="role-field">
+  <select name="role" class="role-select" hx-post="/devices/{{ device.id }}/role"
+          hx-trigger="change" hx-target="#role-field" hx-swap="outerHTML"
+          {% if user and user.role == 'viewer' %}disabled{% endif %}>
+    <option value="" {{ 'selected' if not device.role }}>auto…</option>
+    <option value="core" {{ 'selected' if device.role == 'core' }}>core</option>
+    <option value="distribution" {{ 'selected' if device.role == 'distribution' }}>distribution</option>
+    <option value="edge" {{ 'selected' if device.role == 'edge' }}>edge</option>
+    <option value="router" {{ 'selected' if device.role == 'router' }}>router</option>
+    <option value="firewall" {{ 'selected' if device.role == 'firewall' }}>firewall</option>
+  </select>
+  {% if device.role_source == 'manual' %}
+    <span class="badge badge-warning" title="Set by an admin — classification never overwrites this">manual</span>
+  {% elif device.role %}
+    <span class="badge badge-muted" title="Derived from model + CDP neighbor degree">auto</span>
+  {% endif %}
+  <span class="muted"> / {{ device.site or '—' }}</span>
+</span>

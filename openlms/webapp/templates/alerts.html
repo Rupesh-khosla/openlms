@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+{% set nav = "alerts" %}
+{% block title %}Alerts — OpenLMS{% endblock %}
+{% block page_title %}Alerts{% endblock %}
+{% block page_actions %}
+  {% if filtered %}
+  <a class="btn btn-mini" href="/alerts">Clear filters</a>
+  {% endif %}
+{% endblock %}
+{% block content %}
+
+{% set kind_labels = {
+  "device_down": "Device down",
+  "interface_down": "Interface down",
+  "high_cpu": "High CPU",
+  "high_mem": "High memory",
+  "high_memory": "High memory",
+  "config_change": "Config change",
+  "stp_root_change": "STP root change",
+  "stp_priority_change": "STP priority change",
+  "stp_tcn_burst": "STP topology change",
+  "syslog_error": "Syslog error",
+  "ipam_duplicate_ip": "Duplicate IP",
+  "duplicate_ip": "Duplicate IP",
+} %}
+
+<div class="tiles">
+  <div class="tile tile-warning">
+    <div class="tile-value">{{ counts.active }}</div>
+    <div class="tile-label">Active</div>
+  </div>
+  <div class="tile tile-critical">
+    <div class="tile-value">{{ counts.critical }}</div>
+    <div class="tile-label">Critical</div>
+  </div>
+  <div class="tile">
+    <div class="tile-value">{{ counts.acknowledged }}</div>
+    <div class="tile-label">Acknowledged</div>
+  </div>
+  <div class="tile tile-ok">
+    <div class="tile-value">{{ counts.cleared }}</div>
+    <div class="tile-label">Cleared</div>
+  </div>
+</div>
+
+{% set base_q = [] %}
+{% if severity %}{% set _ = base_q.append('severity=' + severity) %}{% endif %}
+{% if device_id %}{% set _ = base_q.append('device_id=' ~ device_id) %}{% endif %}
+{% if q %}{% set _ = base_q.append('q=' + (q | urlencode)) %}{% endif %}
+{% set qs_all = ('?' + base_q | join('&')) if base_q else '' %}
+
+<div class="toolbar">
+  <a class="chip {{ 'active' if not status }}" href="/alerts{{ qs_all }}">All</a>
+  <a class="chip {{ 'active' if status == 'active' }}" href="/alerts?status=active{% if qs_all %}&{{ qs_all[1:] }}{% endif %}">Active</a>
+  <a class="chip {{ 'active' if status == 'acknowledged' }}" href="/alerts?status=acknowledged{% if qs_all %}&{{ qs_all[1:] }}{% endif %}">Acknowledged</a>
+  <a class="chip {{ 'active' if status == 'cleared' }}" href="/alerts?status=cleared{% if qs_all %}&{{ qs_all[1:] }}{% endif %}">Cleared</a>
+
+  <span class="spacer"></span>
+
+  <form class="inline" method="get" action="/alerts">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <select name="severity" aria-label="Filter by severity" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not severity }}>Any severity</option>
+      <option value="critical" {{ 'selected' if severity == 'critical' }}>Critical</option>
+      <option value="warning" {{ 'selected' if severity == 'warning' }}>Warning</option>
+      <option value="info" {{ 'selected' if severity == 'info' }}>Info</option>
+    </select>
+    <select name="device_id" aria-label="Filter by device" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not device_id }}>Any device</option>
+      {% for d in devices %}
+      <option value="{{ d.id }}" {{ 'selected' if device_id == d.id }}>{{ d.name }}</option>
+      {% endfor %}
+    </select>
+    <input type="search" name="q" aria-label="Search alerts" value="{{ q or '' }}" placeholder="Search message, kind, fingerprint…">
+    <button class="btn btn-mini" type="submit">Filter</button>
+  </form>
+</div>
+
+<section class="panel">
+  <table id="alerts-table">
+    <caption class="sr-only">Alerts</caption>
+    <thead><tr>
+      <th scope="col" style="width:28px;"></th>
+      <th scope="col">Severity</th><th scope="col">Device</th><th scope="col">Kind</th><th scope="col">Message</th>
+      <th scope="col">Status</th><th scope="col">Opened</th><th scope="col"></th>
+    </tr></thead>
+    <tbody>
+    {% for a in alerts %}
+      {% set o = a.obj %}
+      {% set row_cls = [] %}
+      {% if o.status == 'cleared' %}{% set _ = row_cls.append('row-faded') %}{% endif %}
+      {% if o.severity == 'critical' and o.status != 'cleared' %}{% set _ = row_cls.append('row-critical') %}{% endif %}
+      {% if o.severity == 'warning' and o.status != 'cleared' %}{% set _ = row_cls.append('row-warning') %}{% endif %}
+      <tr class="alert-main {{ row_cls|join(' ') }}" data-alert-id="{{ o.id }}">
+        <td><button type="button" class="chevron chevron-btn" aria-expanded="false" aria-controls="alert-detail-{{ o.id }}" aria-label="Show details for alert {{ o.id }}">▶</button></td>
+        <td><span class="badge badge-{{ o.severity }}">{{ o.severity }}</span></td>
+        <td>
+          {% if o.device_id %}
+          <a href="/devices/{{ o.device_id }}">{{ a.device }}</a>
+          {% else %}—{% endif %}
+        </td>
+        <td class="mono small">{{ kind_labels.get(o.kind, o.kind) }}</td>
+        <td>{{ o.message }}</td>
+        <td>
+          <span class="badge badge-{{ 'ok' if o.status == 'cleared' else ('info' if o.status == 'acknowledged' else 'warning') }}">{{ o.status }}</span>
+        </td>
+        <td class="muted" data-reltime="{{ o.opened_at.isoformat() if o.opened_at else '' }}">
+          {{ o.opened_at | utc_to_local('%m-%d %H:%M:%S') }}
+        </td>
+        <td class="actions">
+          {% if o.status == 'active' %}
+<form class="inline" method="post" action="/alerts/{{ o.id }}/ack">
+<button class="btn btn-mini">Ack</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      <tr class="alert-detail" id="alert-detail-{{ o.id }}" style="display:none;">
+        <td colspan="8">
+          <div class="alert-detail-inner">
+            <div class="alert-detail-grid">
+              <div class="fact"><span class="k">Alert ID</span><span class="v mono">#{{ o.id }}</span></div>
+              <div class="fact"><span class="k">Kind</span><span class="v mono">{{ o.kind }}</span></div>
+              <div class="fact"><span class="k">Severity</span><span class="v"><span class="badge badge-{{ o.severity }}">{{ o.severity }}</span></span></div>
+              <div class="fact"><span class="k">Status</span><span class="v">{{ o.status }}</span></div>
+              <div class="fact"><span class="k">Device</span><span class="v">{% if o.device_id %}<a href="/devices/{{ o.device_id }}">{{ a.device }}</a>{% else %}—{% endif %}</span></div>
+              <div class="fact"><span class="k">Opened</span><span class="v mono">{{ o.opened_at | utc_to_local('%Y-%m-%d %H:%M:%S') if o.opened_at else '—' }}</span></div>
+              <div class="fact"><span class="k">Acknowledged</span><span class="v">{% if o.acknowledged_at %}{{ o.acknowledged_at | utc_to_local('%Y-%m-%d %H:%M') }}{% if o.acknowledged_by %} by {{ o.acknowledged_by }}{% endif %}{% else %}—{% endif %}</span></div>
+              <div class="fact"><span class="k">Cleared</span><span class="v mono">{{ o.cleared_at | utc_to_local('%Y-%m-%d %H:%M') if o.cleared_at else '—' }}</span></div>
+              <div class="fact"><span class="k">Fingerprint</span><span class="v mono small">{{ o.fingerprint or '—' }}</span></div>
+              <div class="fact"><span class="k">RCA</span><span class="v"><span class="badge badge-muted" id="rca-status-{{ o.id }}">{{ o.finding_status or '—' }}</span></span></div>
+            </div>
+
+            {% if o.detail %}
+            <div class="alert-detail-block">{{ o.detail }}</div>
+            {% endif %}
+
+            <div class="alert-detail-actions">
+              {% if o.status == 'active' %}
+              <form class="inline" method="post" action="/alerts/{{ o.id }}/ack">
+                <button class="btn btn-mini btn-warning">Acknowledge</button>
+              </form>
+              {% endif %}
+              <button class="btn btn-mini" type="button" data-alert-id="{{ o.id }}" data-rca="load">View RCA</button>
+              <button class="btn btn-mini btn-ghost" type="button" data-alert-id="{{ o.id }}" data-rca="refresh">Refresh RCA</button>
+            </div>
+
+            <div class="rca-inline" id="rca-inline-{{ o.id }}" data-loaded="0"></div>
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    {% if not alerts %}
+    <tr><td colspan="8">
+      <div class="empty-state">
+        <div class="empty-title">{{ 'No alerts match these filters.' if filtered else 'No alerts.' }}</div>
+        <div class="empty-hint">
+          {% if filtered %}
+          Try clearing filters or searching a different term.
+          {% else %}
+          Alerts appear here when devices go down, interfaces fail, thresholds are crossed, or syslog errors arrive.
+          {% endif %}
+        </div>
+      </div>
+    </td></tr>
+    {% endif %}
+    </tbody>
+  </table>
+  {% if alerts %}
+  <p class="muted small" style="margin-top:10px;">Showing {{ alerts|length }} alert{{ 's' if alerts|length != 1 }}{% if filtered %} (filtered){% endif %}. Click a row for details and RCA.</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleAlertRow(id) {
+  var main = document.querySelector('tr.alert-main[data-alert-id="' + id + '"]');
+  var detail = document.getElementById("alert-detail-" + id);
+  if (!detail) return;
+  var open = detail.style.display !== "none";
+  detail.style.display = open ? "none" : "";
+  if (main) {
+    main.classList.toggle("open", !open);
+    var chevBtn = main.querySelector(".chevron-btn");
+    if (chevBtn) chevBtn.setAttribute("aria-expanded", String(!open));
+  }
+  if (!open) loadAlertRca(id);
+}
+
+function loadAlertRca(id) {
+  var box = document.getElementById("rca-inline-" + id);
+  if (!box) return;
+  if (box.getAttribute("data-loaded") === "1") return;
+  box.setAttribute("data-loaded", "1");
+  box.innerHTML = '<div class="loading">Loading RCA…</div>';
+  fetch("/api/alerts/" + id + "/rca")
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function (data) { renderAlertRca(box, id, data); })
+    .catch(function (err) {
+      box.innerHTML = '<div class="error">Failed to load RCA: ' + err + '</div>';
+      box.setAttribute("data-loaded", "0");
+    });
+}
+
+function refreshAlertRca(id) {
+  var box = document.getElementById("rca-inline-" + id);
+  if (!box) return;
+  box.setAttribute("data-loaded", "1");
+  box.innerHTML = '<div class="loading">Running RCA…</div>';
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+  fetch("/api/alerts/" + id + "/rca/refresh", {
+    method: "POST",
+    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+    credentials: "include"
+  })
+    .then(function () { return fetch("/api/alerts/" + id + "/rca"); })
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function (data) { renderAlertRca(box, id, data); })
+    .catch(function (err) {
+      box.innerHTML = '<div class="error">RCA failed: ' + err + '</div>';
+      box.setAttribute("data-loaded", "0");
+    });
+}
+
+function renderAlertRca(box, id, data) {
+  if (!data || data.finding_status === "skipped" || data.finding_status === "failed" || !data.finding) {
+    var msg = data && data.finding_status === "skipped" ? "No RCA rule for this alert type."
+      : data && data.finding_status === "failed" ? "RCA failed."
+      : data && data.finding_status === "pending" ? "Analysis pending — refresh shortly."
+      : "No RCA data available.";
+    box.innerHTML = '<div class="none">' + msg +
+      ' <button class="btn btn-mini" type="button" data-rca="refresh" data-alert-id="' + id + '">Run RCA</button></div>';
+    var st = document.getElementById("rca-status-" + id);
+    if (st && data && data.finding_status) st.textContent = data.finding_status;
+    return;
+  }
+  var f = data.finding;
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  };
+  var html = '<div class="rca-finding">';
+  html += '<div class="rca-meta">';
+  var conf = f.confidence >= 0.8 ? "ok" : (f.confidence >= 0.5 ? "warning" : "critical");
+  html += '<span class="badge badge-' + conf + '">' + esc(f.root_cause) + '</span>';
+  html += '<span class="badge badge-muted">' + Math.round(f.confidence * 100) + '% confidence</span>';
+  if (f.summary) html += '<span class="muted" style="flex:1;font-size:13px;">' + esc(f.summary) + '</span>';
+  html += '</div>';
+
+  if (f.conclusion) {
+    html += '<div class="rca-conclusion"><div class="rca-title">Operational conclusion</div>';
+    var rows = [
+      ["Problem", f.conclusion.problem], ["When", f.conclusion.when],
+      ["Impact", f.conclusion.impact], ["Why", f.conclusion.why],
+      ["Solution", f.conclusion.solution], ["How", f.conclusion.how]
+    ];
+    rows.forEach(function (r) {
+      if (r[1]) html += '<div class="rca-crow"><span class="rca-label">' + r[0] + '</span><span class="rca-val">' + esc(r[1]) + '</span></div>';
+    });
+    if (f.conclusion.confidence_basis && f.conclusion.confidence_basis.length) {
+      html += '<div class="rca-basis">Basis: ' + esc(f.conclusion.confidence_basis.join(" · ")) + '</div>';
+    }
+    html += '</div>';
+  }
+
+  if (f.details && f.details.llm_summary) {
+    html += '<div class="rca-llm">' + esc(f.details.llm_summary) + ' <span class="muted small">(LLM)</span></div>';
+  }
+
+  if (f.recommendation) {
+    html += '<div class="rca-rec"><strong>Recommendation:</strong> ' + esc(f.recommendation) + '</div>';
+  }
+
+  if (f.timeline && f.timeline.length) {
+    html += '<details class="rca-details" open><summary>Timeline (' + f.timeline.length + ' events)</summary>';
+    f.timeline.forEach(function (ev) {
+      html += '<div class="rca-timeline-row"><span class="muted mono rca-ts">' + esc((ev.timestamp || "").slice(0, 19).replace("T", " ")) +
+        '</span><span class="badge badge-muted">' + esc(ev.source) + '</span><span>' + esc(ev.description) + '</span></div>';
+    });
+    html += '</details>';
+  }
+
+  if (f.details && f.details.hypotheses && f.details.hypotheses.length) {
+    html += '<details class="rca-details"><summary>Ranked hypotheses (' + f.details.hypotheses.length + ')</summary>';
+    f.details.hypotheses.forEach(function (h, i) {
+      var hc = h.confidence >= 0.75 ? "ok" : (h.confidence >= 0.45 ? "warning" : "critical");
+      html += '<div class="rca-hyp-item"><span class="badge badge-' + hc + '">' + Math.round(h.confidence * 100) + '%</span><span><strong>' +
+        (i === 0 ? "★ " : "") + esc(h.title) + '</strong>';
+      if (h.evidence && h.evidence.length) html += '<div class="muted small">' + esc(h.evidence.join(" · ")) + '</div>';
+      html += '</span></div>';
+    });
+    html += '</details>';
+  }
+
+  html += '</div>';
+  box.innerHTML = html;
+  var st2 = document.getElementById("rca-status-" + id);
+  if (st2) st2.textContent = data.finding_status || "complete";
+}
+</script>
+{% endblock %}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OpenLMS — Sign in</title>
+  <script>
+    try {
+      var t = localStorage.getItem("lms_theme");
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "dark"); }
+  </script>
+  <link rel="stylesheet" href="/static/openlms.css?v={{ app_revision }}">
+</head>
+<body class="login-body">
+  <main>
+  <div class="login-card">
+    <div class="brand">
+      <span class="brand-mark">LMS</span>
+      <span class="brand-name">OpenLMS</span>
+    </div>
+    <p class="muted">Network Lifecycle Management</p>
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+    <form method="post" action="/login">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Username
+        <input name="username" autofocus autocomplete="username" required>
+      </label>
+      <label>Password
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+    </form>
+  </div>
+  </main>
+</body>
+</html>
