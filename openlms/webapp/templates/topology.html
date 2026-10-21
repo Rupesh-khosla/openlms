@@ -22,7 +22,7 @@
   .topo-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
   .topo-legend .leg-up::before { background: var(--ok); }
   .topo-legend .leg-down::before { background: var(--crit); }
-  .topo-legend .leg-unknown::before { background: #6b7280; }
+  .topo-legend .leg-unknown::before { background: var(--unk, #C490E4); }
   /* light theme: flip the dark translucent chips + node labels (dark values above stay default) */
   html[data-theme=light] .topo-tooltip { background: rgba(255,255,255,0.97); box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
   html[data-theme=light] .topo-legend { background: rgba(255,255,255,0.92); border: 1px solid var(--border); }
@@ -231,7 +231,7 @@ async function pollCollectionStatus(btn, csrfToken) {
 
     var node = nodeGroup.selectAll('circle').data(graph.nodes).join('circle')
       .attr('r', nodeRadius)
-      .style('fill', function(d) { return d.status === 'up' ? 'var(--ok)' : (d.status === 'down' ? 'var(--crit)' : '#6b7280'); })
+      .style('fill', function(d) { return d.status === 'up' ? 'var(--ok)' : (d.status === 'down' ? 'var(--crit)' : 'var(--unk, #C490E4)'); })
       .attr('stroke', 'none')
       .attr('cursor', 'grab')
       .on('mouseover', function(event, d) {

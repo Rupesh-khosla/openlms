@@ -9,8 +9,8 @@ html,body{overflow:hidden;height:100%}
 .layout{height:100vh;overflow:hidden}
 .layout .content{max-width:none;width:100%;height:100vh;padding:0;overflow:hidden;display:flex;flex-direction:column}
 .sidebar{overflow-y:auto}
-.noc-board{--bg:#141414;--pn:#1f1f1f;--ln:#2c2c2c;--tx:#e9e9e9;--mut:#9a9a9a;--up:#7bc043;--down:#d71920;--down-tx:#f87171;--mt:#00a3e0;--trk:#3d3d3d;--cy:#2aa7d6;--dp:#181a19;--amber:#f59e0b;--unk:#8a8a8a;--inf:#38bdf8;--mcpu:#3b82f6;--mmem:#7bc043;--axis:#888;
-  position:relative;background:var(--bg);color:var(--tx);font:12px/1.3 Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+.noc-board{--bg:#141414;--pn:#1f1f1f;--ln:#2c2c2c;--tx:#e9e9e9;--mut:#9a9a9a;--up:#16A34A;--down:#DC2626;--down-tx:#DC2626;--mt:#00a3e0;--trk:#3d3d3d;--cy:#2aa7d6;--dp:#181a19;--amber:#f59e0b;--unk:#94A3B8;--inf:#38bdf8;--mcpu:#3b82f6;--mmem:#16A34A;--axis:#888;
+  position:relative;background:var(--bg);color:var(--tx);font:12px/1.3 Inter,"Segoe UI",system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;
   -webkit-user-select:none;user-select:none;flex:1;min-height:0;height:auto;display:flex;flex-direction:column;
   overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable;border:0;border-radius:0;padding:0}
 .noc-board,.noc-board *{box-sizing:border-box}
@@ -56,10 +56,41 @@ html,body{overflow:hidden;height:100%}
 .noc-board .hx svg{display:block;margin:0 auto 4px;width:56px;height:auto}
 .noc-board .hx p{margin:0;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
 .noc-board.sel .hx:not(.on){opacity:.2}
+/* ---- down emphasis: healthy fades, broken shouts ---- */
+.noc-board .hx.d svg{animation:hx-pulse 2.6s ease-in-out infinite;filter:drop-shadow(0 0 6px var(--down))}
+@keyframes hx-pulse{0%,100%{filter:drop-shadow(0 0 3px var(--down))}50%{filter:drop-shadow(0 0 11px var(--down))}}
+.noc-board .w.tier-down{border-left:3px solid var(--down)}
+.noc-board .w.tier-down .tot b{color:var(--down-tx)}
+/* tier stat tiles: compact count + up/down/unknown chips + ratio bar */
+.noc-board .st{display:flex;flex-direction:column;align-items:center;gap:7px;width:100%}
+.noc-board .st .big{font-size:clamp(15px,11cqh,27px);font-weight:600;line-height:1}
+.noc-board .st .chips{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;font-size:10px}
+.noc-board .st .chips i{font-style:normal;padding:2px 7px;border-radius:9px;line-height:1.3}
+.noc-board .st .chips .cu{background:color-mix(in srgb,var(--up) 20%,transparent);color:var(--up)}
+.noc-board .st .chips .cd{background:color-mix(in srgb,var(--down) 24%,transparent);color:var(--down-tx)}
+.noc-board .st .chips .cun{background:color-mix(in srgb,var(--unk) 22%,transparent);color:var(--unk)}
+.noc-board .st .bar{display:flex;height:5px;width:82%;border-radius:3px;overflow:hidden;background:var(--trk)}
+.noc-board .st .bar i{display:block;height:100%}
+.noc-board .st .bar i.up{background:var(--up)}
+.noc-board .st .bar i.un{background:var(--unk)}
+/* top down-strip: clickable jump to a down device */
+.noc-board #ds{flex:none;display:none;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 14px;background:color-mix(in srgb,var(--down) 16%,var(--bg));border-bottom:1px solid var(--down);font-size:11px}
+.noc-board #ds.on{display:flex}
+.noc-board #ds .lbl{color:var(--down-tx);font-weight:600}
+.noc-board #ds button{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--down) 26%,transparent);color:var(--tx);border:1px solid var(--down);border-radius:12px;padding:3px 10px;font:inherit;font-size:10.5px}
+.noc-board #ds button:hover{background:color-mix(in srgb,var(--down) 40%,transparent)}
+/* filter chips row (header) */
+.noc-board #hd .flt{display:flex;gap:5px;align-items:center}
+.noc-board #hd .flt button{background:#2a2a2a;border:1px solid var(--ln);border-radius:11px;padding:3px 10px;font-size:10px;color:var(--mut)}
+.noc-board #hd .flt button.on{background:color-mix(in srgb,var(--cy) 26%,transparent);color:var(--tx);border-color:var(--cy)}
+/* live refreshed dot */
+.noc-board #hd #rf .ld{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin-right:5px;vertical-align:middle;animation:ld-pulse 2s ease-in-out infinite}
+@keyframes ld-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .noc-board #tp{position:fixed;z-index:40;display:none;pointer-events:none;align-items:stretch;filter:drop-shadow(0 3px 8px #0009)}
 .noc-board #tp .a{background:#3a3a3a;border-radius:6px 0 0 6px;padding:5px 9px}
 .noc-board #tp b{display:block;font-size:12px;color:#fff}
 .noc-board #tp span{font-size:9.5px;color:#cfcfcf}
+.noc-board #tp span.m{color:#a8a8a8;font-size:9px}
 .noc-board #tp .t{display:grid;place-items:center;padding:0 9px;font-weight:600;font-size:11px;color:#fff;border-radius:0 6px 6px 0;position:relative}
 .noc-board #tp .t:after{content:"";position:absolute;right:-6px;top:50%;margin-top:-6px;border:6px solid transparent;border-left-color:inherit;border-right:0}
 .noc-board #ov{position:fixed;inset:0;background:#000b;backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .3s;z-index:20}
@@ -148,9 +179,9 @@ html,body{overflow:hidden;height:100%}
 /* ---- light theme (html[data-theme=light]) — cool neutrals + Cisco-blue/cyan accents ---- */
 html[data-theme=light] .noc-board{
   --bg:#f2f5f9;--pn:#ffffff;--ln:#dde5ee;--tx:#2c3540;--mut:#69747f;
-  --up:#2fa84f;--down:#d94a4a;--down-tx:#c73737;--mt:#00a2d3;--trk:#e4eaf1;
-  --cy:#017cad;--dp:#ffffff;--amber:#d97706;--unk:#8a97a5;--inf:#00a2d3;
-  --mcpu:#3d8bc9;--mmem:#2fa84f;--axis:#7c8794;
+  --up:#15803D;--down:#B91C1C;--down-tx:#B91C1C;--mt:#00a2d3;--trk:#e4eaf1;
+  --cy:#017cad;--dp:#ffffff;--amber:#d97706;--unk:#64748B;--inf:#00a2d3;
+  --mcpu:#3d8bc9;--mmem:#15803D;--axis:#7c8794;
 }
 html[data-theme=light] .noc-board #hd #pl,
 html[data-theme=light] .noc-board #hd #fs{background:#e9eff6}
@@ -158,7 +189,9 @@ html[data-theme=light] .noc-board #hd #pl:hover,
 html[data-theme=light] .noc-board #hd #fs:hover{border-color:#017cad;color:#017cad}
 html[data-theme=light] .noc-board #hd .kc .ka,
 html[data-theme=light] .noc-board #hd .kc .ka b{color:#a05a06}
-html[data-theme=light] .noc-board #hd .kc .ku b{color:#157f3c}
+html[data-theme=light] .noc-board #hd .kc .ku b{color:#15803D}
+html[data-theme=light] .noc-board #hd .kc .kd b{color:#B91C1C}
+html[data-theme=light] .noc-board #hd .kc .kn b{color:#64748B}
 html[data-theme=light] .noc-board .w.drag{background:#dcebf7}
 html[data-theme=light] .noc-board .bg{background:#e0f6fc;color:#0d6f9c}
 html[data-theme=light] .noc-board #tp{filter:drop-shadow(0 3px 8px rgba(0,0,0,.25))}
@@ -185,6 +218,9 @@ html[data-theme=light] .noc-board .mc small{color:#0d6f9c}
 html[data-theme=light] .noc-board .mc .pbar{background:#e4eaf1}
 html[data-theme=light] .noc-board .mc svg text{fill:var(--axis)}
 html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
+html[data-theme=light] .noc-board #hd .flt button{background:#e9eff6}
+html[data-theme=light] .noc-board #hd .flt button.on{background:#d3ebf7;color:#0d6f9c;border-color:#017cad}
+html[data-theme=light] .noc-board .hx.d svg{animation:hx-pulse 2.6s ease-in-out infinite;filter:drop-shadow(0 0 5px var(--down))}
 </style>
 
 <div class="noc-board" id="noc">
@@ -198,10 +234,18 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
       <span class="ka">⚠ <b id="ka">–</b> active alerts</span>
     </div>
     <div class="sp"></div>
+    <div class="flt" id="flt" role="group" aria-label="Filter devices">
+      <button class="on" data-f="all">All</button>
+      <button data-f="down">Down</button>
+      <button data-f="unknown">Unknown</button>
+      <button data-f="problems">Problems only</button>
+    </div>
+    <span id="rf" title="Last refreshed"><span class="ld"></span><span id="rfv">–</span></span>
     <span id="clk">--:--:--</span>
     <button id="fs" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
     <button id="pl" title="Reset widget layout" aria-label="Reset widget layout">⟳</button>
   </div>
+  <div id="ds" role="status" aria-live="polite"></div>
   <div id="gd"></div>
   <div id="ov"></div>
   <aside class="dr" id="dl" aria-label="Device list">
@@ -228,7 +272,7 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
     a: '<path d="M12 4v16 M4 12h16 M6.3 6.3l11.4 11.4 M17.7 6.3L6.3 17.7"/>'
   };
   var TC = { Router: "router", Core: "core-switch", Distribution: "distribution-switch", Edge: "edge-switch" };
-  var col = { up: "#7bc043", down: "#d71920", downTx: "#f87171", unknown: "#8a8a8a" };
+  var col = { up: "#16A34A", down: "#DC2626", downTx: "#DC2626", unknown: "#94A3B8" };
   var LB = { down: "Down", up: "Up", unknown: "Unknown" };
 
   var DATA, D;
@@ -293,13 +337,15 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
   var hx = function (d) {
     var c = col[d.status];
     return '<div class="hx ' + (d.status === "down" ? "d" : "") + '" data-id="' + d.id + '" tabindex="0" role="button" aria-label="Open details for ' + esc(d.name) + '">' +
-      '<svg viewBox="0 0 48 48"><path d="M24 4l17 10v20L24 44 7 34V14z" fill="' + c + '"' +
+      '<svg viewBox="0 0 48 48"><path d="M14 2H34L46 14V34L34 46H14L2 34V14Z" fill="' + c + '"' +
       ' stroke="' + c + '" stroke-width="3" stroke-linejoin="round"/>' +
       '<g transform="translate(12 12)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + IC[d.type] + '</g></svg>' +
       '<p>' + esc(d.name) + '</p></div>';
   };
 
   var gd = $("#gd"), noc = $("#noc"), G = 3, cw = 0, rh = 0, mv = 0, sel = null;
+  var FLT = "all"; // device grid filter: all | down | unknown | problems
+  var downStrip = $("#ds");
 
   // status colors come from the board's CSS vars so light/dark stay in sync
   function readCols() {
@@ -312,6 +358,22 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
   }
   readCols();
 
+  function passFilter(d) {
+    if (FLT === "all") return true;
+    if (FLT === "problems") return d.status === "down" || d.status === "unknown";
+    return d.status === FLT;
+  }
+  function paintDownStrip() {
+    if (!downStrip) return;
+    var down = D.filter(function (d) { return d.status === "down"; });
+    if (!down.length) { downStrip.classList.remove("on"); downStrip.innerHTML = ""; return; }
+    var shown = down.slice(0, 4);
+    downStrip.innerHTML = '<span class="lbl">' + down.length + ' down:</span>' +
+      shown.map(function (d) {
+        return '<button data-jump="' + d.id + '" title="' + esc(d.name) + ' — click to open">' + esc(d.name) + '</button>';
+      }).join("") + (down.length > shown.length ? '<span class="lbl">+' + (down.length - shown.length) + ' more</span>' : '');
+    downStrip.classList.add("on");
+  }
   function build() {
     gd.innerHTML = L.map(function (w) {
       return '<section class="w" id="' + w.id + '"><div class="ti"><span>' + w.ti + (w.t === "Edge" && w.k === "a" ? '<span class="sb">edge-switch</span>' : "") + '</span>' +
@@ -323,19 +385,22 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
   function paint() {
     L.forEach(function (w) {
       var a = D.filter(function (d) { return d.tier === w.t; });
+      var aw = document.getElementById(w.id); if (aw) aw.classList.toggle("tier-down", a.some(function (d) { return d.status === "down"; }));
       var c = function (s) { return a.filter(function (d) { return d.status === s; }).length; };
       var e = $("#" + w.id + " .bd"), sc = e && e.firstElementChild ? e.firstElementChild.scrollTop : 0;
       if (!e) return;
       e.innerHTML = w.k === "c"
         ? '<div class="rings">' + ring(w.t, c("down"), a.length, col.downTx, "down") + ring(w.t, c("up"), a.length, col.up, "up") + ring(w.t, c("unknown"), a.length, col.unknown, "unknown") + '</div>'
         : '<div class="sc"><div class="devs">' +
-          a.slice().sort(function (x, y) { return (y.status === "down") - (x.status === "down") || (x.status === "unknown") - (y.status === "unknown"); }).map(hx).join("") + '</div></div>';
+          a.filter(passFilter).sort(function (x, y) { return (y.status === "down") - (x.status === "down") || (x.status === "unknown") - (y.status === "unknown"); }).map(hx).join("") + '</div></div>';
       var tt = $("#" + w.id + " .ti .tot");
       if (tt) tt.innerHTML = "<b>" + a.length + "</b> | Total";
       if (e.firstElementChild) e.firstElementChild.scrollTop = sc;
     });
+    paintDownStrip();
     sync();
     kpi();
+    var rfv = $("#rfv"); if (rfv) rfv.textContent = hh(Date.now());
   }
   var hit = function (a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; };
   function fix(m) {
@@ -382,7 +447,11 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
   function showTip(h) {
     var d = D.find(function (x) { return String(x.id) === h.dataset.id; }); if (!d) return;
     var c = col[d.status];
-    tp.innerHTML = '<div class="a"><b>' + esc(d.ip) + '</b><span>' + esc(d.name) + '</span></div>' +
+    var meta = [];
+    if (d.uptime) meta.push("up " + esc(d.uptime));
+    if (d.last_seen) meta.push("seen " + esc(hh(d.last_seen)));
+    tp.innerHTML = '<div class="a"><b>' + esc(d.ip) + '</b><span>' + esc(d.name) + '</span>' +
+      (meta.length ? '<span class="m">' + meta.join(" · ") + '</span>' : '') + '</div>' +
       '<div class="t" style="background:' + c + ';border-left-color:' + c + '">' + LB[d.status] + '</div>';
     tp.style.display = "flex";
     var r = h.querySelector("svg").getBoundingClientRect();
@@ -464,6 +533,21 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
     a.download = "monitors.csv"; a.click();
   };
   $("#e2").onclick = function () { window.print(); };
+
+  // ---- filter chips + down-strip jump (delegated; re-bound safely via teardown) ---- //
+  function setFilter(f) {
+    FLT = f;
+    document.querySelectorAll("#flt button").forEach(function (b) { b.classList.toggle("on", b.dataset.f === f); });
+    paint();
+  }
+  bind($("#flt"), "click", function (e) {
+    var b = e.target.closest("[data-f]"); if (!b) return;
+    setFilter(b.dataset.f);
+  });
+  bind(downStrip, "click", function (e) {
+    var b = e.target.closest("[data-jump]"); if (!b) return;
+    openDt(+b.dataset.jump);
+  });
 
   // ---- detail drawer (real data via API) ---- //
   var DET = null, TAB = 0;
@@ -625,7 +709,11 @@ html[data-theme=light] .noc-board .arow{border-bottom-color:#eaeff5}
     window.__nocHandlers = [];
     if (window.__nocClock) { clearInterval(window.__nocClock); window.__nocClock = null; }
   }
-  function bind(target, type, fn) { target.addEventListener(type, fn); window.__nocHandlers.push([target, type, fn]); }
+  function bind(target, type, fn) {
+    if (!target) return;
+    if (!window.__nocHandlers) window.__nocHandlers = [];
+    target.addEventListener(type, fn); window.__nocHandlers.push([target, type, fn]);
+  }
   teardown();
   bind(document, "keydown", function (e) { if (e.key === "Escape") closeAll(); });
   bind(window, "resize", place);
