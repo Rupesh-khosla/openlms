@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 from .db import init_db
-from .services.jobs import seed_default_jobs
+from .services.jobs import reconcile_stuck_jobs, seed_default_jobs
 from .services.seeder import seed_demo
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -12,6 +12,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 
 def bootstrap(with_demo: bool = True) -> None:
     init_db()
+    reconcile_stuck_jobs()
     seed_default_jobs()
     if with_demo:
         from .db import Device, SessionLocal

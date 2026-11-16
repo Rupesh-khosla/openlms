@@ -16,6 +16,9 @@ if _TMP.exists():
 os.environ["OPENLMS_DATA_DIR"] = str(_TMP)
 os.environ["OPENLMS_POLL_INTERVAL"] = "3600"
 os.environ["OPENLMS_STP_POLL_INTERVAL"] = "3600"
+# Tests assert the documented bootstrap flow; opt in explicitly instead of
+# relying on a shipped default password.
+os.environ.setdefault("OPENLMS_ADMIN_PASSWORD", "admin123")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))

@@ -187,6 +187,13 @@
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
   var subnetCidr = {{ detail.cidr|tojson }};
 
+  /* Endpoint data (hostname, MAC, reservation comment) is untrusted. */
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
   // status filter chips
   var chips = document.querySelectorAll('.ipam-toolbar .chip');
   var statusFilter = 'all';
@@ -206,7 +213,7 @@
   });
 
   function row(k, v) {
-    return '<div class="row"><span class="k">' + k + '</span><span>' + (v || '—') + '</span></div>';
+    return '<div class="row"><span class="k">' + escapeHtml(k) + '</span><span>' + (v ? escapeHtml(v) : '—') + '</span></div>';
   }
 
   function openPop(el, x, y) {

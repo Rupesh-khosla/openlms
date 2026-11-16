@@ -2,20 +2,24 @@
 from __future__ import annotations
 
 import json
+import ipaddress
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi_csrf_protect import CsrfProtect
 from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from .. import config
 from ..db import (
     Alert, ComplianceResult, ComplianceRule, ConfigVersion, Credential, Device,
     Job, JobRun, Metric, SessionLocal, SyslogMessage, TopologyEvent, User,
     utcnow, APIKey,
 )
+from .session_guard import session_is_valid
 from ..rca.rules import AlertBusy, rule_engine
-from ..security import encrypt_secret, verify_password
+from ..security import encrypt_secret, verify_password, hash_password, password_needs_rehash
 from ..services import alerts as alertsvc
 from ..services import backup, compliance, discovery, poller, reports, topology
 from ..services.jobs import run_job, scheduler
@@ -29,12 +33,16 @@ limiter = Limiter(key_func=get_remote_address)
 # --------------------------------------------------------------------------- #
 
 def require_user(request: Request) -> User:
+    if not session_is_valid(request):
+        request.session.clear()
+        raise HTTPException(401, "session expired")
     username = request.session.get("user")
     if not username:
         raise HTTPException(401, "not authenticated")
     with SessionLocal() as session:
         user = session.query(User).filter_by(username=username, active=True).first()
     if not user:
+        request.session.clear()
         raise HTTPException(401, "not authenticated")
     return user
 
@@ -46,13 +54,21 @@ def require_admin(request: Request) -> User:
     return user
 
 
+def require_operator(request: Request) -> User:
+    """Admin or operator. Viewers are read-only."""
+    user = require_user(request)
+    if user.role not in ("admin", "operator"):
+        raise HTTPException(403, "operator role required")
+    return user
+
+
 @router.get("/csrf-token")
 def api_csrf_token(request: Request, response: Response, user: User = Depends(require_user)):
     """Get CSRF token for the current session. Required for POST/PUT/DELETE API calls."""
-    from fastapi_csrf_protect import CsrfProtect
-    csrf_protect = CsrfProtect()
-    token, signed_token = csrf_protect.generate_csrf_tokens()
-    csrf_protect.set_csrf_cookie(signed_token, response)
+    from .routes_ui import get_csrf_tokens
+
+    token, signed_token = get_csrf_tokens(request)
+    CsrfProtect().set_csrf_cookie(signed_token, response)
     return {"csrf_token": token}
 
 
@@ -72,6 +88,8 @@ def api_login(body: LoginBody, request: Request):
         user = session.query(User).filter_by(username=body.username, active=True).first()
         if not user or not verify_password(body.password, user.password_hash):
             raise HTTPException(401, "invalid credentials")
+        if password_needs_rehash(user.password_hash):
+            user.password_hash = hash_password(body.password)
         user.last_login = utcnow()
         session.commit()
         request.session["user"] = user.username
@@ -159,7 +177,13 @@ class DeviceBody(BaseModel):
 
 
 @router.post("/devices")
-def api_add_device(body: DeviceBody, user: User = Depends(require_user)):
+def api_add_device(body: DeviceBody, user: User = Depends(require_operator)):
+    if not body.mgmt_ip or not body.name:
+        raise HTTPException(400, "name and mgmt_ip are required")
+    try:
+        ipaddress.ip_address(body.mgmt_ip)
+    except ValueError:
+        raise HTTPException(400, "mgmt_ip must be a valid IP address")
     device = discovery.add_device(
         name=body.name, mgmt_ip=body.mgmt_ip, platform=body.platform,
         credential_id=body.credential_id, driver=body.driver,
@@ -180,7 +204,7 @@ def api_delete_device(device_id: int, user: User = Depends(require_admin)):
 
 
 @router.post("/devices/{device_id}/sync")
-def api_sync_device(device_id: int, user: User = Depends(require_user)):
+def api_sync_device(device_id: int, user: User = Depends(require_operator)):
     result = discovery.sync_device_inventory(device_id)
     if result.get("status") == "error":
         raise HTTPException(502, result.get("error", "sync failed"))
@@ -226,7 +250,9 @@ def api_list_credentials(user: User = Depends(require_user)):
 # --------------------------------------------------------------------------- #
 
 @router.post("/discovery/seed/{device_id}")
-def api_discover(device_id: int, depth: int = 3, user: User = Depends(require_user)):
+def api_discover(device_id: int, depth: int = 3,
+                 user: User = Depends(require_operator)):
+    depth = max(1, min(depth, 5))
     result = discovery.discover_from_seed(device_id, max_depth=depth)
     return result
 
@@ -247,7 +273,15 @@ class RangeDiscoveryBody(BaseModel):
 
 
 @router.post("/discovery/range")
-def api_discover_range(body: RangeDiscoveryBody, user: User = Depends(require_user)):
+@limiter.limit("3/minute")
+def api_discover_range(body: RangeDiscoveryBody, request: Request,
+                       user: User = Depends(require_operator)):
+    try:
+        hosts = discovery.parse_ip_range(body.ip_range)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if not hosts:
+        raise HTTPException(400, "IP range contains no usable hosts")
     result = discovery.discover_by_range(
         ip_range=body.ip_range,
         credential_id=body.credential_id,
@@ -298,7 +332,7 @@ def api_config_diff(version_a: int, version_b: int, user: User = Depends(require
 
 
 @router.post("/devices/{device_id}/backup")
-def api_backup_now(device_id: int, user: User = Depends(require_user)):
+def api_backup_now(device_id: int, user: User = Depends(require_operator)):
     result = backup.backup_device(device_id, source="manual")
     if result.get("status") == "error":
         raise HTTPException(502, result.get("error", "backup failed"))
@@ -306,7 +340,7 @@ def api_backup_now(device_id: int, user: User = Depends(require_user)):
 
 
 @router.post("/backup/all")
-def api_backup_all(user: User = Depends(require_user)):
+def api_backup_all(user: User = Depends(require_operator)):
     return backup.backup_all(source="manual")
 
 
@@ -316,9 +350,13 @@ class DeployBody(BaseModel):
 
 
 @router.post("/deploy")
-def api_deploy(body: DeployBody, user: User = Depends(require_user)):
+def api_deploy(body: DeployBody, user: User = Depends(require_operator)):
     if not body.commands:
         raise HTTPException(400, "no commands")
+    if len(body.commands) > 100:
+        raise HTTPException(400, "too many commands in one deploy")
+    if not body.device_ids:
+        raise HTTPException(400, "no devices selected")
     return backup.deploy_commands(body.device_ids, body.commands)
 
 
@@ -327,12 +365,12 @@ def api_deploy(body: DeployBody, user: User = Depends(require_user)):
 # --------------------------------------------------------------------------- #
 
 @router.post("/poll")
-def api_poll_all(user: User = Depends(require_user)):
+def api_poll_all(user: User = Depends(require_operator)):
     return poller.poll_all()
 
 
 @router.post("/devices/{device_id}/poll")
-def api_poll_one(device_id: int, user: User = Depends(require_user)):
+def api_poll_one(device_id: int, user: User = Depends(require_operator)):
     return poller.poll_device(device_id)
 
 
@@ -368,9 +406,11 @@ class AckBody(BaseModel):
 
 
 @router.post("/alerts/{alert_id}/ack")
-def api_ack_alert(alert_id: int, body: AckBody, user: User = Depends(require_user)):
+def api_ack_alert(alert_id: int, body: AckBody,
+                  user: User = Depends(require_operator)):
+    acknowledged_by = (body.acknowledged_by or user.username).strip()[:64]
     with SessionLocal() as session:
-        alert = alertsvc.acknowledge(session, alert_id, body.acknowledged_by)
+        alert = alertsvc.acknowledge(session, alert_id, acknowledged_by)
         if not alert:
             raise HTTPException(404, "no active alert")
         session.commit()
@@ -421,7 +461,7 @@ def api_alert_rca(alert_id: int, user: User = Depends(require_user)):
 
 
 @router.post("/alerts/{alert_id}/rca/refresh")
-def api_alert_rca_refresh(alert_id: int, user: User = Depends(require_user)):
+def api_alert_rca_refresh(alert_id: int, user: User = Depends(require_operator)):
     """Force re-run RCA for an alert."""
     with SessionLocal() as session:
         alert = session.get(Alert, alert_id)
@@ -493,7 +533,7 @@ def api_rca_cases(
 def api_rca_confirm_case(
     case_id: int,
     body: ConfirmCaseBody | None = None,
-    user: User = Depends(require_user),
+    user: User = Depends(require_operator),
 ):
     """Human-promote a precedent case to confirmed (validated fix)."""
     from ..rca.cases import confirm_case
@@ -535,7 +575,7 @@ def api_syslog(
 async def api_syslog_ingest(
     request: Request,
     device_id: int | None = None,
-    user: User = Depends(require_user),
+    user: User = Depends(require_operator),
 ):
     """Ingest raw syslog line(s) from a text/plain body (one line per message)."""
     from ..services import syslog as syslogsvc
@@ -543,6 +583,8 @@ async def api_syslog_ingest(
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
         raise HTTPException(400, "empty syslog body")
+    if len(lines) > 500:
+        raise HTTPException(400, "too many syslog lines in one request (max 500)")
     if device_id is not None:
         with SessionLocal() as session:
             if not session.query(Device).filter(Device.id == device_id).first():
@@ -591,7 +633,7 @@ def api_stp_instances(user: User = Depends(require_user)):
 
 
 @router.post("/stp/collect")
-def api_stp_collect(all: bool = False, user: User = Depends(require_user)):
+def api_stp_collect(all: bool = False, user: User = Depends(require_operator)):
     if all:
         status = topology.collect_all_now_bg()
         return status
@@ -639,7 +681,7 @@ def api_tracking_port(device_name: str, port: str, user: User = Depends(require_
 
 
 @router.post("/tracking/collect")
-def api_tracking_collect(user: User = Depends(require_user)):
+def api_tracking_collect(user: User = Depends(require_operator)):
     from ..services import tracking
     return tracking.collect_all()
 
@@ -704,7 +746,8 @@ class ReservationBody(BaseModel):
 
 
 @router.post("/ipam/reservations")
-def api_ipam_create_reservation(body: ReservationBody, user: User = Depends(require_user)):
+def api_ipam_create_reservation(body: ReservationBody,
+                                user: User = Depends(require_operator)):
     from ..services import ipam
     with SessionLocal() as session:
         result = ipam.create_reservation(
@@ -718,7 +761,8 @@ def api_ipam_create_reservation(body: ReservationBody, user: User = Depends(requ
 
 
 @router.delete("/ipam/reservations/{reservation_id}")
-def api_ipam_release_reservation(reservation_id: int, user: User = Depends(require_user)):
+def api_ipam_release_reservation(reservation_id: int,
+                                 user: User = Depends(require_operator)):
     from ..services import ipam
     with SessionLocal() as session:
         ok = ipam.release_reservation(session, reservation_id)
@@ -824,7 +868,7 @@ def api_rules(user: User = Depends(require_user)):
 
 
 @router.post("/compliance/rules")
-def api_add_rule(body: RuleBody, user: User = Depends(require_user)):
+def api_add_rule(body: RuleBody, user: User = Depends(require_operator)):
     if body.mode not in ("must_contain", "must_not_contain"):
         raise HTTPException(400, "invalid mode")
     with SessionLocal() as session:
@@ -838,7 +882,7 @@ def api_add_rule(body: RuleBody, user: User = Depends(require_user)):
 
 
 @router.delete("/compliance/rules/{rule_id}")
-def api_delete_rule(rule_id: int, user: User = Depends(require_user)):
+def api_delete_rule(rule_id: int, user: User = Depends(require_operator)):
     with SessionLocal() as session:
         rule = session.get(ComplianceRule, rule_id)
         if not rule:
@@ -849,7 +893,7 @@ def api_delete_rule(rule_id: int, user: User = Depends(require_user)):
 
 
 @router.post("/compliance/run")
-def api_compliance_run(user: User = Depends(require_user)):
+def api_compliance_run(user: User = Depends(require_operator)):
     return compliance.run_compliance()
 
 
@@ -918,7 +962,7 @@ def api_create_job(body: JobBody, user: User = Depends(require_admin)):
 
 
 @router.post("/jobs/{job_id}/run")
-def api_run_job(job_id: int, user: User = Depends(require_user)):
+def api_run_job(job_id: int, user: User = Depends(require_operator)):
     run = run_job(job_id)
     return {"run_id": run.id, "status": run.status, "result": run.result}
 
@@ -1053,15 +1097,12 @@ def api_settings_groups(request: Request, user: User = Depends(require_admin)):
 
 
 @router.put("/settings/{key:path}")
-def api_update_setting(key: str, request: Request, user: User = Depends(require_admin)):
+async def api_update_setting(key: str, request: Request,
+                             user: User = Depends(require_admin)):
     """Update a single setting value."""
-    import asyncio
     from ..services import settings as svc
 
-    async def _read_body():
-        return await request.body()
-
-    body = asyncio.get_event_loop().run_until_complete(_read_body())
+    body = await request.body()
     try:
         payload = json.loads(body)
     except (json.JSONDecodeError, ValueError):
@@ -1103,78 +1144,106 @@ def api_update_setting(key: str, request: Request, user: User = Depends(require_
 # SSE — live alert stream
 # --------------------------------------------------------------------------- #
 
+import asyncio as _asyncio
 import json as _json
+import threading as _threading
 import time as _time
-from typing import Generator
+from typing import AsyncGenerator
 
 from fastapi.responses import StreamingResponse
 from ..services import event_bus
 
+_SSE_LOCK = _threading.Lock()
+_sse_active = 0
+_SSE_POLL_SECONDS = 0.5
+_SSE_HEARTBEAT_SECONDS = 15
 
-def _event_stream(since: int) -> Generator[str, None, None]:
-    """Yield SSE-formatted messages from the event bus (all event types)."""
+
+def _claim_sse_slot() -> bool:
+    global _sse_active
+    with _SSE_LOCK:
+        if _sse_active >= config.SSE_MAX_CONNECTIONS:
+            return False
+        _sse_active += 1
+        return True
+
+
+def _release_sse_slot() -> None:
+    global _sse_active
+    with _SSE_LOCK:
+        _sse_active = max(0, _sse_active - 1)
+
+
+async def _stream_events(request: Request, since: int, alerts_only: bool
+                         ) -> AsyncGenerator[str, None]:
+    last_seq = since
+    last_emit = _time.monotonic()
     try:
-        for event in event_bus.subscribe(since=since):
-            if event.get("type") == "heartbeat":
-                yield ": heartbeat\n\n"
-            else:
-                payload = _json.dumps({
-                    "seq": event.get("seq"),
-                    "type": event.get("type"),
-                    **{k: v for k, v in event.items() if k not in ("seq", "type", "ts")},
-                }, default=str)
+        while True:
+            if await request.is_disconnected():
+                break
+            events = event_bus.snapshot_since(last_seq)
+            for event in events:
+                last_seq = max(last_seq, int(event.get("seq") or 0))
+                if event.get("type") == "heartbeat":
+                    continue
+                if alerts_only:
+                    payload = _json.dumps({
+                        "action": event.get("action"),
+                        "id": event.get("id"),
+                        "device_id": event.get("device_id"),
+                        "device_name": event.get("device_name", ""),
+                        "kind": event.get("kind"),
+                        "severity": event.get("severity"),
+                        "message": event.get("message"),
+                        "status": event.get("status"),
+                        "opened_at": event.get("opened_at"),
+                    }, default=str)
+                else:
+                    payload = _json.dumps({
+                        "seq": event.get("seq"),
+                        "type": event.get("type"),
+                        **{k: v for k, v in event.items() if k not in ("seq", "type", "ts")},
+                    }, default=str)
                 yield f"data: {payload}\n\n"
-    except GeneratorExit:
-        return
+                last_emit = _time.monotonic()
+            if not events and _time.monotonic() - last_emit >= _SSE_HEARTBEAT_SECONDS:
+                yield ": heartbeat\n\n"
+                last_emit = _time.monotonic()
+            await _asyncio.sleep(_SSE_POLL_SECONDS)
+    except _asyncio.CancelledError:
+        raise
+    finally:
+        _release_sse_slot()
 
 
 @router.get("/events/live")
-async def stream_live(request: Request, since: int = 0):
-    """SSE endpoint — streams ALL event types in real-time."""
+async def stream_live(request: Request, since: int = 0,
+                      user: User = Depends(require_user)):
+    """SSE endpoint — streams ALL event types in real-time (authenticated)."""
+    if not _claim_sse_slot():
+        raise HTTPException(503, "too many live event connections")
     return StreamingResponse(
-        _event_stream(since),
+        _stream_events(request, since, alerts_only=False),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
     )
 
 
-def _event_stream_alerts(since: int) -> Generator[str, None, None]:
-    """Yield SSE-formatted messages from the event bus (alerts only, legacy)."""
-    try:
-        for event in event_bus.subscribe(since=since):
-            if event.get("type") == "heartbeat":
-                yield ": heartbeat\n\n"
-            else:
-                # Only send alert events over SSE
-                payload = _json.dumps({
-                    "action": event.get("action"),
-                    "id": event.get("id"),
-                    "device_id": event.get("device_id"),
-                    "device_name": event.get("device_name", ""),
-                    "kind": event.get("kind"),
-                    "severity": event.get("severity"),
-                    "message": event.get("message"),
-                    "status": event.get("status"),
-                    "opened_at": event.get("opened_at"),
-                }, default=str)
-                yield f"data: {payload}\n\n"
-    except GeneratorExit:
-        return
-
-
 @router.get("/events/alerts")
-async def stream_alerts(request: Request, since: int = 0):
+async def stream_alerts(request: Request, since: int = 0,
+                        user: User = Depends(require_user)):
     """SSE endpoint — streams alert events in real-time (legacy)."""
+    if not _claim_sse_slot():
+        raise HTTPException(503, "too many live event connections")
     return StreamingResponse(
-        _event_stream_alerts(since),
+        _stream_events(request, since, alerts_only=True),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
     )

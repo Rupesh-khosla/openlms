@@ -1,26 +1,37 @@
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi_csrf_protect import CsrfProtect
+from itsdangerous import BadData, URLSafeTimedSerializer
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from collections import defaultdict
 import hashlib
+import logging
 import time
 from pathlib import Path
 
+from .. import config
 from ..db import (
     Alert, ComplianceRule, ConfigVersion, Device, Job, JobRun, SessionLocal,
-    SyslogMessage, TopologyEvent, User, StpInstance, Credential, utcnow,
+    SyslogMessage, TopologyEvent, User, StpInstance, Credential,
+    commit_with_retry, utcnow,
 )
-from ..security import verify_password
+from ..security import verify_password, password_needs_rehash
 from ..services import alerts as alertsvc
 from ..services import backup, compliance, discovery, reports, topology
 from ..services import board
 from ..services.jobs import run_job, scheduler
 from .app import templates, current_user, login_required, HTTPExceptionRedirect
+from .session_guard import mark_login
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
+log = logging.getLogger("openlms.webapp")
+
+
+def _is_operator(user: User) -> bool:
+    """Admin or operator may change state; viewers are read-only."""
+    return user.role in ("admin", "operator")
 
 _WEBAPP_DIR = Path(__file__).resolve().parent
 
@@ -47,14 +58,32 @@ def compute_app_revision(
     return h.hexdigest()[:12]
 
 
+_CSRF_SERIALIZER = URLSafeTimedSerializer(config.SECRET_KEY, salt="fastapi-csrf-token")
+
+
 def get_csrf_tokens(request: Request):
-    """Generate CSRF token and signed token for the request."""
+    """Return (token, signed_token), reusing a still-valid cookie.
+
+    Multi-tab browsing shares one csrf cookie. Minting a new token on every
+    render would invalidate a form that is already open in another tab, so a
+    valid signed cookie is reused until it expires.
+    """
+    signed = request.cookies.get("csrf_token")
+    if signed:
+        try:
+            token = _CSRF_SERIALIZER.loads(
+                signed, max_age=config.SESSION_TTL_SECONDS
+            )
+        except BadData:
+            token = None
+        if token:
+            return token, signed
     csrf_protect = CsrfProtect()
-    token, signed_token = csrf_protect.generate_csrf_tokens()
-    return token, signed_token
+    return csrf_protect.generate_csrf_tokens()
 
 
-def render(request: Request, template: str, context: dict, user: User | None = None):
+def render(request: Request, template: str, context: dict,
+           user: User | None = None, status_code: int = 200):
     context.setdefault("request", request)
     context.setdefault("user", user)
     context.setdefault("version", "1.0.0")
@@ -77,7 +106,9 @@ def render(request: Request, template: str, context: dict, user: User | None = N
                 )
         except Exception:
             context["active_nav_count"] = 0
-    response = templates.TemplateResponse(request, template, context)
+    response = templates.TemplateResponse(
+        request, template, context, status_code=status_code
+    )
     csrf_protect = CsrfProtect()
     csrf_protect.set_csrf_cookie(signed_token, response)
     return response
@@ -139,7 +170,7 @@ def login_submit(request: Request, username: str = Form(...), password: str = Fo
     # Check progressive rate limit
     allowed, retry_after = _check_rate_limit(client_ip)
     if not allowed:
-        return templates.TemplateResponse(
+        return render(
             request, "login.html",
             {"error": f"Too many failed attempts. Try again in {retry_after} seconds."},
             status_code=429,
@@ -149,7 +180,7 @@ def login_submit(request: Request, username: str = Form(...), password: str = Fo
         user = session.query(User).filter_by(username=username, active=True).first()
         if not user or not verify_password(password, user.password_hash):
             _record_failed_attempt(client_ip)
-            return templates.TemplateResponse(
+            return render(
                 request, "login.html",
                 {"error": "Invalid username or password"},
                 status_code=401,
@@ -157,9 +188,20 @@ def login_submit(request: Request, username: str = Form(...), password: str = Fo
         # Success - reset failed attempts for this IP
         if client_ip in _failed_attempts:
             del _failed_attempts[client_ip]
+        if password_needs_rehash(user.password_hash):
+            from ..security import hash_password as _hp
+            user.password_hash = _hp(password)
         user.last_login = utcnow()
-        session.commit()
+        # last_login is bookkeeping, not authentication: never turn a busy
+        # database into a failed login. commit_with_retry returns False
+        # instead of raising when the write lock is unavailable.
+        if not commit_with_retry(session):
+            log.warning("login: could not record last_login for %s (database busy)",
+                        username)
+    # Rotate the signed session cookie on login to prevent fixation.
+    request.session.clear()
     request.session["user"] = username
+    mark_login(request)
     return RedirectResponse("/", status_code=303)
 
 
@@ -644,6 +686,8 @@ def alerts_page(
 @router.post("/alerts/{alert_id}/ack")
 def ack_alert(request: Request, alert_id: int):
     user = login_required(request)
+    if not _is_operator(user):
+        return Response(content="", status_code=403)
     with SessionLocal() as session:
         alertsvc.acknowledge(session, alert_id, user.username)
         session.commit()
@@ -710,6 +754,8 @@ def add_rule(request: Request, name: str = Form(...), pattern: str = Form(...),
              mode: str = Form("must_contain"), is_regex: str = Form(""),
              platform: str = Form("")):
     user = login_required(request)
+    if not _is_operator(user):
+        return RedirectResponse("/compliance", status_code=303)
     with SessionLocal() as session:
         session.add(ComplianceRule(
             name=name, pattern=pattern, mode=mode,
@@ -721,7 +767,9 @@ def add_rule(request: Request, name: str = Form(...), pattern: str = Form(...),
 
 @router.post("/compliance/rules/{rule_id}/delete")
 def delete_rule(request: Request, rule_id: int):
-    login_required(request)
+    user = login_required(request)
+    if not _is_operator(user):
+        return RedirectResponse("/compliance", status_code=303)
     from ..db import ComplianceRule as R
     with SessionLocal() as session:
         rule = session.get(R, rule_id)
@@ -733,7 +781,9 @@ def delete_rule(request: Request, rule_id: int):
 
 @router.post("/compliance/run")
 def run_compliance_now(request: Request):
-    login_required(request)
+    user = login_required(request)
+    if not _is_operator(user):
+        return RedirectResponse("/compliance", status_code=303)
     compliance.run_compliance()
     return RedirectResponse("/compliance", status_code=303)
 
@@ -778,7 +828,9 @@ def jobs_page(request: Request):
 
 @router.post("/jobs/{job_id}/run")
 def run_job_now(request: Request, job_id: int):
-    login_required(request)
+    user = login_required(request)
+    if not _is_operator(user):
+        return RedirectResponse("/jobs", status_code=303)
     try:
         run_job(job_id)
     except ValueError:
@@ -843,7 +895,7 @@ def set_dns_setting(request: Request, enabled: str = Form("")):
     return RedirectResponse("/admin?tab=settings", status_code=303)
 
 
-@router.get("/admin/settings/dns/cache/clear")
+@router.post("/admin/settings/dns/cache/clear")
 def clear_dns_cache(request: Request):
     user = login_required(request)
     if user.role != "admin":
@@ -854,33 +906,21 @@ def clear_dns_cache(request: Request):
 
 
 @router.post("/admin/settings/update")
-def update_settings(request: Request):
+async def update_settings(request: Request):
     """Handle bulk settings update from the admin form."""
     user = login_required(request)
     if user.role != "admin":
         return RedirectResponse("/admin", status_code=303)
     from ..services import settings as svc
-    import asyncio
 
-    # Read form data
-    asyncio.get_event_loop().run_until_complete(request.form())
-    # Use a thread-safe way to get form data
-    form_data = {}
-    # Re-parse from the raw body
-    from starlette.requests import Request as StarletteRequest
-    body = asyncio.get_event_loop().run_until_complete(request.body())
-    # Parse URL-encoded form body
-    from urllib.parse import parse_qs
-    pairs = parse_qs(body.decode("utf-8"))
-    for key, values in pairs.items():
-        if key.startswith("setting_"):
-            setting_key = key[len("setting_"):]
-            form_data[setting_key] = values[0] if values else ""
-
+    form = await request.form()
     updated = 0
-    for key, value in form_data.items():
-        if key in svc.SETTINGS_REGISTRY:
-            svc.set_setting(key, value)
+    for key, value in form.items():
+        if not key.startswith("setting_"):
+            continue
+        setting_key = key[len("setting_"):]
+        if setting_key in svc.SETTINGS_REGISTRY:
+            svc.set_setting(setting_key, str(value))
             updated += 1
 
     return RedirectResponse(f"/admin?tab=settings&updated={updated}", status_code=303)
@@ -930,6 +970,12 @@ def change_password(request: Request, user_id: int = Form(...), new_username: st
             target.username = new_username
         if new_password:
             target.password_hash = hp(new_password)
+            if target.username == "admin":
+                try:
+                    from .. import config as _config
+                    _config.INITIAL_ADMIN_PASSWORD_FILE.unlink(missing_ok=True)
+                except OSError:  # pragma: no cover - best effort
+                    pass
         if role and role in ("admin", "operator", "viewer"):
             target.role = role
         session.commit()

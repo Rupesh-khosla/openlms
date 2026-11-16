@@ -458,9 +458,13 @@ class RuleEngine:
         session,
         evidence: EvidenceBundle | None,
     ) -> None:
-        """Ask LLM to review/refine the deterministic finding when confidence is low
-        or root cause is indeterminate. LLM can adjust root_cause, confidence,
-        summary, and recommendation — grounded in the evidence bundle.
+        """Collect an LLM second opinion without letting it rewrite the RCA.
+
+        Deterministic rule output (root_cause, summary, recommendation,
+        confidence) stays authoritative: a hallucinating or prompt-injected
+        model must never be able to replace the evidence-based conclusion.
+        The model's answer is stored under ``details["llm_advisory"]`` for
+        operators to read alongside the deterministic fields.
         """
         threshold = llm_confidence_threshold()
         needs_help = (
@@ -501,36 +505,30 @@ class RuleEngine:
             self._deterministic_narrative(finding, alert, evidence)
             return
 
-        # Merge LLM judgment — only accept non-empty fields
-        if reason.get("root_cause"):
-            finding.details["deterministic_root_cause"] = finding.root_cause
-            finding.root_cause = reason["root_cause"]
-        if reason.get("summary"):
-            finding.details["deterministic_summary"] = finding.summary
-            finding.summary = reason["summary"]
-        if reason.get("recommendation"):
-            finding.recommendation = reason["recommendation"]
-        if reason.get("rationale"):
-            finding.details["llm_rationale"] = reason["rationale"]
-        # Structured conclusion fields from LLM
+        advisory: dict[str, Any] = {}
+        for key in ("root_cause", "summary", "recommendation", "rationale"):
+            if reason.get(key):
+                advisory[key] = reason[key]
         for key in ("problem", "when", "impact", "why", "solution", "how"):
             val = reason.get(key)
             if val:
-                finding.details[f"conclusion_{key}"] = val
+                advisory[key] = val
         if reason.get("confidence_basis"):
-            finding.details["confidence_sources"] = list(reason["confidence_basis"])
-        # Confidence: take max of deterministic and LLM (LLM alone shouldn't tank a good rule)
+            advisory["confidence_basis"] = list(reason["confidence_basis"])
+
         try:
-            llm_conf = float(reason.get("confidence", finding.confidence))
-            llm_conf = max(0.0, min(1.0, llm_conf))
-            finding.confidence = max(finding.confidence, llm_conf * 0.9)
+            llm_conf = float(reason.get("confidence"))
+            advisory["confidence"] = max(0.0, min(1.0, llm_conf))
         except (TypeError, ValueError):
             pass
+
+        if advisory:
+            finding.details["llm_advisory"] = advisory
         finding.details["llm_enhanced"] = True
         finding.details["llm_reviewed"] = True
         finding.details["llm_provider"] = client.last_provider or "llm"
         log.info(
-            "LLM judged alert %s: %s (conf=%.2f)",
+            "LLM advisory recorded for alert %s (deterministic root cause=%s conf=%.2f)",
             alert.id, finding.root_cause, finding.confidence,
         )
 

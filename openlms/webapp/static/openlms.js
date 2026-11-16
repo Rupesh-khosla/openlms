@@ -581,16 +581,16 @@
   if ("Notification" in window && Notification.permission === "default") {
     var banner = document.createElement("button");
     banner.type = "button";
-    banner.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:9999;background:#017cad;color:#fff;padding:12px 20px;text-align:center;font-size:14px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.2);border:0;width:100%;font-family:inherit;";
+    banner.className = "notif-banner";
     banner.innerHTML = "\uD83D\uDD14 Click here to enable <b>desktop notifications</b> for device up/down alerts";
     banner.onclick = function () {
       Notification.requestPermission().then(function (perm) {
         if (perm === "granted") {
-          banner.style.background = "#28a745";
+          banner.className = "notif-banner ok";
           banner.innerHTML = "\u2705 Notifications enabled! You'll see desktop alerts.";
           setTimeout(function () { banner.remove(); }, 2000);
         } else {
-          banner.style.background = "#dc3545";
+          banner.className = "notif-banner err";
           banner.innerHTML = "\u274c Notifications blocked. Enable them in browser settings.";
           setTimeout(function () { banner.remove(); }, 5000);
         }
@@ -780,11 +780,11 @@
   function _showToast(msg) {
     announce(msg);
     var t = document.createElement("div");
-    t.style.cssText = "position:fixed;bottom:20px;right:20px;z-index:9999;background:#333;color:#fff;padding:10px 18px;border-radius:6px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,0.3);opacity:0;transition:opacity 0.3s;";
+    t.className = "toast";
     t.textContent = msg;
     document.body.appendChild(t);
-    setTimeout(function () { t.style.opacity = "1"; }, 10);
-    setTimeout(function () { t.style.opacity = "0"; setTimeout(function () { t.remove(); }, 300); }, 3000);
+    setTimeout(function () { t.classList.add("on"); }, 10);
+    setTimeout(function () { t.classList.remove("on"); setTimeout(function () { t.remove(); }, 300); }, 3000);
   }
 
   // ---- Soft auto-refresh (background fetch + content swap) ---- //

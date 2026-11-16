@@ -12,7 +12,7 @@
   .topo-graph svg { width: 100%; height: 100%; display: block; }
   .topo-controls { position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; gap: 4px; }
   .topo-controls button { background: var(--bg-panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
-  .topo-controls button:hover { background: var(--accent); color: #fff; }
+  .topo-controls button:hover { background: var(--accent-fill); color: #fff; }
   .topo-tooltip { position: absolute; background: rgba(15,23,42,0.95); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; font-size: 12px; color: var(--text); pointer-events: none; z-index: 20; display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.5); max-width: 260px; }
   .topo-tooltip .tt-name { font-weight: 700; font-size: 13px; margin-bottom: 2px; }
   .topo-tooltip .tt-ip { color: var(--text-muted); font-family: var(--mono); font-size: 11px; }
@@ -109,6 +109,14 @@
 
 {% block scripts %}
 <script>
+/* Device names/IPs come from the network and are untrusted. Escape all
+   values rendered into the tooltip's innerHTML. */
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+  });
+}
+
 async function collectAll() {
     const btn = document.getElementById('collect-all-btn');
     btn.disabled = true;
@@ -219,9 +227,9 @@ async function pollCollectionStatus(btn, csrfToken) {
       .force('y', d3.forceY(H / 2).strength(0.03));
 
     var link = linkGroup.selectAll('line').data(links).join('line')
-      .attr('stroke', '#374151')
+      .style('stroke', 'var(--text-muted)')
       .attr('stroke-width', 1.5)
-      .attr('stroke-opacity', 0.5);
+      .style('stroke-opacity', 1);
 
     var nodeRadius = function(d) {
       if (d.role === 'core') return 10;
@@ -236,10 +244,10 @@ async function pollCollectionStatus(btn, csrfToken) {
       .attr('cursor', 'grab')
       .on('mouseover', function(event, d) {
         tooltip.style.display = 'block';
-        tooltip.innerHTML = '<div class="tt-name">' + d.name + '</div>' +
-          '<div class="tt-ip">' + d.ip + '</div>' +
-          '<div class="tt-role">' + (d.role || 'device') + '</div>' +
-          '<div class="tt-status">Status: <strong>' + d.status + '</strong></div>';
+        tooltip.innerHTML = '<div class="tt-name">' + escapeHtml(d.name) + '</div>' +
+          '<div class="tt-ip">' + escapeHtml(d.ip) + '</div>' +
+          '<div class="tt-role">' + escapeHtml(d.role || 'device') + '</div>' +
+          '<div class="tt-status">Status: <strong>' + escapeHtml(d.status) + '</strong></div>';
       })
       .on('mousemove', function(event) {
         var rect = container.getBoundingClientRect();

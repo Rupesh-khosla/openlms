@@ -3,7 +3,8 @@ title OpenLMS Server
 echo Starting OpenLMS...
 echo.
 echo URL:      http://localhost:8000
-echo Login:    admin / admin123
+echo Set OPENLMS_ADMIN_PASSWORD before first start, or check
+echo data\initial_admin_password.txt for the one-time password.
 echo Syslog:   UDP port 514
 echo.
 echo Press Ctrl+C to stop the server.

@@ -235,7 +235,7 @@ def collect_stp(device_id: int) -> dict:
                  root_port, is_root, topology_changes, last_change, stp_mode, created_at, updated_at)
                 VALUES (:device_id, :vlan, :root_mac, :root_priority, :root_cost,
                         :local_priority, :root_port, :is_root, :topology_changes,
-                        :last_change, :stp_mode, datetime('now'), datetime('now'))
+                        :last_change, :stp_mode, :now, :now)
                 ON CONFLICT(device_id, vlan) DO UPDATE SET
                     root_mac=excluded.root_mac,
                     root_priority=excluded.root_priority,
@@ -259,6 +259,7 @@ def collect_stp(device_id: int) -> dict:
                 "topology_changes": info.topology_changes,
                 "last_change": last_change_val,
                 "stp_mode": info.stp_mode,
+                "now": now,
             })
 
             current = (

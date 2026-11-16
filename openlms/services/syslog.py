@@ -5,6 +5,7 @@ import logging
 import re
 import socket
 import threading
+import time
 from datetime import datetime, timezone, timedelta
 
 from ..db import SyslogMessage, Device, SessionLocal, utcnow, commit_with_retry
@@ -26,10 +27,10 @@ CISCO_PAT = re.compile(
 # Mnemonic with embedded severity: %LINK-3-UPDOWN
 MNEMONIC_SEV_PAT = re.compile(r"%([A-Z0-9_]+)-(\d)-([A-Z0-9_]+)")
 
-# Mnemonics already handled by specific rules (excluded from generic error)
+# Mnemonics already handled by specific rules (excluded from generic error).
+# parse_syslog() stores only the short mnemonic (UPDOWN, CHANGED, CONFIG_I).
 _HANDLED_MNEMONICS = frozenset({
-    "LINK-3-UPDOWN", "LINK5-3-UPDOWN", "LINK-5-CHANGED",
-    "SYS-6-CONFIG_I", "SYS-5-CONFIG_I", "CONFIG_I",
+    "UPDOWN", "CHANGED", "CONFIG_I",
 })
 
 
@@ -39,6 +40,45 @@ def _msg_max_len() -> int:
 
 def _severity_threshold() -> int:
     return get_setting_int("syslog.severity_threshold", 3)
+
+
+# --------------------------------------------------------------------------- #
+# Flood control
+# --------------------------------------------------------------------------- #
+# A device stuck in a log loop can emit thousands of identical lines per
+# minute. Rows are still stored (they are the evidence), but alert processing
+# is skipped once a key repeats more than the configured budget.
+_FLOOD_LOCK = threading.Lock()
+_FLOOD_STATE: dict[tuple, list[float]] = {}
+_FLOOD_MAX_KEYS = 4096
+
+
+def _flood_key(device: Device | None, source_ip: str | None, parsed: dict) -> tuple:
+    message = parsed.get("message") or ""
+    # Normalise digits so "Interface Gi0/1 down" and "Gi0/2 down" share a key.
+    prefix = re.sub(r"\d+", "#", message[:80])
+    mnemonic = parsed.get("mnemonic") or ""
+    return (device.id if device else None, source_ip or "", mnemonic, prefix)
+
+
+def _is_flooded(key: tuple) -> bool:
+    """True when *key* exceeded its budget in the current window."""
+    window = max(1, get_setting_int("syslog.flood_window_seconds", 60))
+    limit = max(1, get_setting_int("syslog.flood_max_per_window", 50))
+    now = time.monotonic()
+    cutoff = now - window
+    with _FLOOD_LOCK:
+        stamps = _FLOOD_STATE.get(key)
+        if stamps is None:
+            if len(_FLOOD_STATE) >= _FLOOD_MAX_KEYS:
+                _FLOOD_STATE.clear()
+            stamps = []
+            _FLOOD_STATE[key] = stamps
+        stamps[:] = [t for t in stamps if t >= cutoff]
+        if len(stamps) >= limit:
+            return True
+        stamps.append(now)
+        return False
 
 
 def _timezone_offset() -> timezone:
@@ -140,7 +180,10 @@ def ingest_line(
         )
         session.add(msg)
         session.flush()
-        _apply_rules(session, device, parsed)
+        if _is_flooded(_flood_key(device, source_ip, parsed)):
+            log.debug("syslog flood suppressed alerting for %s", parsed.get("mnemonic"))
+        else:
+            _apply_rules(session, device, parsed)
         commit_with_retry(session)
         event_bus.publish("syslog", {
             "id": msg.id,
@@ -297,10 +340,11 @@ def list_messages(
             except ValueError:
                 pass
     if q:
+        from sqlalchemy import String, cast
         like = f"%{q.strip()}%"
         query = query.filter(
             (SyslogMessage.message.ilike(like))
             | (SyslogMessage.mnemonic.ilike(like))
-            | (SyslogMessage.facility.ilike(like))
+            | (cast(SyslogMessage.facility, String).ilike(like))
         )
     return query.order_by(SyslogMessage.received_at.desc()).limit(limit).all()

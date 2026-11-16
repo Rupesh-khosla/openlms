@@ -303,6 +303,9 @@ class Device(Base, TimestampMixin):
     last_backup = Column(DateTime, nullable=True)
     last_seen = Column(DateTime, nullable=True)
     consecutive_failures = Column(Integer, default=0)
+    # Success streak used by the ping service's recovery hysteresis so a
+    # single reply after an outage does not instantly flap the device back up.
+    consecutive_successes = Column(Integer, default=0)
     next_retry_at = Column(DateTime, nullable=True)
     credential_id = Column(Integer, ForeignKey("credentials.id"), nullable=True)
     credential = relationship("Credential", back_populates="devices")
@@ -488,6 +491,9 @@ class RcaCase(Base, TimestampMixin):
 
 class ConfigVersion(Base, TimestampMixin):
     __tablename__ = "config_versions"
+    __table_args__ = (
+        Index("uq_config_versions_device_version", "device_id", "version", unique=True),
+    )
     id = Column(Integer, primary_key=True)
     device_id = Column(Integer, ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
     version = Column(Integer, nullable=False)  # 1..n per device
@@ -576,6 +582,8 @@ class Alert(Base, TimestampMixin):
             sqlite_where=text("status IN ('active', 'acknowledged')"),
             postgresql_where=text("status IN ('active', 'acknowledged')"),
         ),
+        Index("ix_alerts_status_opened", "status", "opened_at"),
+        Index("ix_alerts_status_severity", "status", "severity"),
     )
     id = Column(Integer, primary_key=True)
     device_id = Column(Integer, ForeignKey("devices.id", ondelete="CASCADE"), nullable=True, index=True)
@@ -629,6 +637,9 @@ class Job(Base, TimestampMixin):
 
 class JobRun(Base, TimestampMixin):
     __tablename__ = "job_runs"
+    __table_args__ = (
+        Index("ix_job_runs_job_status_started", "job_id", "status", "started_at"),
+    )
     id = Column(Integer, primary_key=True)
     job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True)
     started_at = Column(DateTime, default=utcnow)
@@ -694,9 +705,12 @@ class DeviceGroupMember(Base):
 engine = create_engine(
     config.DATABASE_URL,
     connect_args={"check_same_thread": False, "timeout": 30} if config.DATABASE_URL.startswith("sqlite") else {},
-    pool_size=config.DB_POOL_SIZE if config.DATABASE_URL.startswith("postgresql") else 5,
-    max_overflow=config.DB_MAX_OVERFLOW if config.DATABASE_URL.startswith("postgresql") else 10,
-    pool_timeout=config.DB_POOL_TIMEOUT if config.DATABASE_URL.startswith("postgresql") else 30,
+    # SQLite connections are cheap and WAL allows many concurrent readers.
+    # A 15-connection ceiling was exhausted by the pollers plus web requests
+    # during a busy period, turning logins into pool-timeout 500s.
+    pool_size=config.DB_POOL_SIZE if config.DATABASE_URL.startswith("postgresql") else 10,
+    max_overflow=config.DB_MAX_OVERFLOW if config.DATABASE_URL.startswith("postgresql") else 20,
+    pool_timeout=config.DB_POOL_TIMEOUT if config.DATABASE_URL.startswith("postgresql") else 15,
     pool_recycle=config.DB_POOL_RECYCLE if config.DATABASE_URL.startswith("postgresql") else 1800,
     pool_pre_ping=True,
 )
@@ -798,44 +812,121 @@ def commit_with_retry(session) -> bool:
     return False
 
 
+def _ensure_column(table: str, column: str, ddl_type: str) -> None:
+    """Add *column* to *table* when it is missing (SQLite and PostgreSQL).
+
+    ``Base.metadata.create_all`` never alters an existing table, so databases
+    created by older releases need an explicit additive migration. Only
+    nullable / defaulted columns are supported, which is all this app uses.
+    """
+    from sqlalchemy import inspect
+
+    try:
+        columns = {c["name"] for c in inspect(engine).get_columns(table)}
+        if column in columns:
+            return
+        with engine.begin() as conn:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))
+        logging.getLogger("openlms.db").info("added column %s.%s", table, column)
+    except Exception as exc:  # pragma: no cover - legacy data may block ALTER
+        logging.getLogger("openlms.db").warning(
+            "could not ensure %s.%s: %s", table, column, exc,
+        )
+
+
+def _ensure_indexes() -> None:
+    """Create indexes that ``create_all`` cannot add to existing tables.
+
+    ``IF NOT EXISTS`` keeps this safe to run on every start and on both
+    SQLite and PostgreSQL. A failing index (for example the partial unique
+    alert index on legacy duplicate data) is logged and skipped so it never
+    blocks startup.
+    """
+    statements = (
+        # One active/acknowledged alert per fingerprint.
+        (
+            "uq_alerts_active_fingerprint",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_alerts_active_fingerprint "
+            "ON alerts (fingerprint) WHERE status IN ('active', 'acknowledged')",
+        ),
+        # One version number per device; backup_device retries on a race.
+        (
+            "uq_config_versions_device_version",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_config_versions_device_version "
+            "ON config_versions (device_id, version)",
+        ),
+        # Alert list / pruning queries.
+        (
+            "ix_alerts_status_opened",
+            "CREATE INDEX IF NOT EXISTS ix_alerts_status_opened "
+            "ON alerts (status, opened_at)",
+        ),
+        (
+            "ix_alerts_status_severity",
+            "CREATE INDEX IF NOT EXISTS ix_alerts_status_severity "
+            "ON alerts (status, severity)",
+        ),
+        # Stuck-run reconciliation and "is this job already running?" lookups.
+        (
+            "ix_job_runs_job_status_started",
+            "CREATE INDEX IF NOT EXISTS ix_job_runs_job_status_started "
+            "ON job_runs (job_id, status, started_at)",
+        ),
+    )
+    for name, ddl in statements:
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
+        except Exception as exc:  # pragma: no cover - legacy data may block index
+            logging.getLogger("openlms.db").warning(
+                "could not ensure index %s: %s", name, exc,
+            )
+
+
 def init_db() -> None:
     """Create all tables and seed the default admin user."""
     Base.metadata.create_all(engine)
-    # Ensure partial unique index on existing databases (create_all only
-    # creates indexes for newly created tables). Ignore failure if legacy
-    # duplicate active fingerprints still exist — run scripts/cleanup_stp_alerts.py first.
-    if config.DATABASE_URL.startswith("sqlite"):
-        try:
-            with engine.connect() as conn:
-                conn.execute(text(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_alerts_active_fingerprint "
-                    "ON alerts (fingerprint) "
-                    "WHERE status IN ('active', 'acknowledged')"
-                ))
-                conn.commit()
-        except Exception as exc:  # pragma: no cover - legacy data may block index
-            logging.getLogger("openlms.db").warning(
-                "could not ensure uq_alerts_active_fingerprint: %s", exc,
-            )
-        # devices.role_source (auto|manual): create_all never alters existing
-        # tables, so add the column to databases created before it existed.
-        try:
-            with engine.connect() as conn:
-                cols = {row[1] for row in conn.execute(text("PRAGMA table_info(devices)"))}
-                if "role_source" not in cols:
-                    conn.execute(text("ALTER TABLE devices ADD COLUMN role_source VARCHAR(8)"))
-                conn.commit()
-        except Exception as exc:  # pragma: no cover - legacy data may block ALTER
-            logging.getLogger("openlms.db").warning(
-                "could not ensure devices.role_source: %s", exc,
-            )
+    # Additive migrations for databases created before these columns existed.
+    _ensure_column("devices", "role_source", "VARCHAR(8)")
+    _ensure_column("devices", "consecutive_successes", "INTEGER DEFAULT 0")
+    # Indexes added after the original release (create_all only creates
+    # indexes for newly created tables).
+    _ensure_indexes()
     # ip_reservations table is created by create_all above (new model).
-    from .security import hash_password
+    from .security import hash_password, verify_password
     with SessionLocal() as session:
-        if not session.query(User).filter_by(username="admin").first():
+        if not session.query(User).first():
+            raw_password = config.DEFAULT_ADMIN_PASSWORD
+            generated = False
+            if not raw_password:
+                raw_password = secrets.token_urlsafe(24)
+                generated = True
             session.add(User(
                 username="admin",
-                password_hash=hash_password(config.DEFAULT_ADMIN_PASSWORD),
+                password_hash=hash_password(raw_password),
                 role="admin",
             ))
             session.commit()
+            if generated:
+                try:
+                    config.INITIAL_ADMIN_PASSWORD_FILE.parent.mkdir(parents=True, exist_ok=True)
+                    config.INITIAL_ADMIN_PASSWORD_FILE.write_text(raw_password + "\n")
+                    try:
+                        config.INITIAL_ADMIN_PASSWORD_FILE.chmod(0o600)
+                    except OSError:  # pragma: no cover - Windows ACLs
+                        pass
+                except OSError as exc:  # pragma: no cover
+                    logging.getLogger("openlms.db").error(
+                        "admin password generated but could not be persisted: %s", exc)
+                logging.getLogger("openlms.db").warning(
+                    "No OPENLMS_ADMIN_PASSWORD set. Generated a one-time admin "
+                    "password in %s — log in and change it, then delete that file.",
+                    config.INITIAL_ADMIN_PASSWORD_FILE,
+                )
+        else:
+            admin = session.query(User).filter_by(username="admin").first()
+            if admin and verify_password("admin123", admin.password_hash):
+                logging.getLogger("openlms.db").warning(
+                    "SECURITY: the 'admin' account still uses the legacy default "
+                    "password. Change it now via Admin → Users."
+                )

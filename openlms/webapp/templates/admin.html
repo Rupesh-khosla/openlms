@@ -11,7 +11,7 @@
 </div>
 
 {% if updated_count is not none %}
-<div class="alert-ok" style="background:rgba(34,197,94,0.15);color:var(--ok);border:1px solid rgba(34,197,94,0.4);border-radius:8px;padding:8px 12px;margin-bottom:12px">
+<div class="alert-ok">
   {{ updated_count }} setting(s) updated successfully.
 </div>
 {% endif %}
@@ -19,6 +19,7 @@
 <!-- ===== SETTINGS TAB ===== -->
 <div id="tab-settings" style="{{ '' if active_tab != 'users' and active_tab != 'credentials' else 'display:none' }}">
   <form method="post" action="/admin/settings/update">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% for group_name, settings in settings_groups.items() %}
     <section class="panel">
       <fieldset class="panel-fieldset">
@@ -66,13 +67,19 @@
   <section class="panel">
     <h2>DNS Cache</h2>
     <form method="post" action="/admin/settings/dns" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0">
         <input type="checkbox" name="enabled" value="1" {{ 'checked' if dns_enabled }}>
         <span style="font-size:13px;color:var(--text)">Reverse-DNS enrichment active</span>
       </label>
       <button class="btn {{ 'btn-primary' if not dns_enabled else 'btn-ghost' }}">{{ 'Enable' if not dns_enabled else 'Save' }}</button>
-      {% if dns_enabled %}<a class="btn btn-ghost" href="/admin/settings/dns/cache/clear">Clear cache ({{ dns_cache_entries }} entries)</a>{% endif %}
     </form>
+    {% if dns_enabled %}
+    <form method="post" action="/admin/settings/dns/cache/clear" style="margin-top:8px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn btn-ghost">Clear cache ({{ dns_cache_entries }} entries)</button>
+    </form>
+    {% endif %}
   </section>
 </div>
 
@@ -90,6 +97,7 @@
           <td class="muted small">{{ u.last_login or 'never' }}</td>
           <td>
             <form method="post" action="/admin/users/delete" style="display:inline" onsubmit="return confirm('Delete user {{ u.username }}?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="user_id" value="{{ u.id }}">
               <button class="btn btn-danger btn-mini" title="Delete user" aria-label="Delete user {{ u.username }}">&#10005;</button>
             </form>
@@ -102,6 +110,7 @@
 
     <h3>Change username / password</h3>
     <form method="post" action="/admin/users/change-password">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>User
         <select name="user_id">
           {% for u in users %}
@@ -124,6 +133,7 @@
 
     <h3>Add user</h3>
     <form method="post" action="/admin/users/add">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>Username <input name="username" required></label>
       <label>Password <input name="password" type="password" required></label>
       <label>Role
@@ -158,6 +168,7 @@
     <p class="muted small">Passwords are stored encrypted (Fernet). They are never displayed again.</p>
     <h3>Add credential</h3>
     <form method="post" action="/admin/credentials/add">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>Name <input name="name" required placeholder="lab-creds"></label>
       <label>Username <input name="username" required></label>
       <label>Password <input name="password" type="password" required></label>

@@ -28,10 +28,12 @@
         </td>
         <td class="actions">
           <form class="inline" method="post" action="/jobs/{{ j.id }}/run">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button class="btn btn-mini">Run now</button>
           </form>
           {% if j.requires_approval and not j.approved and user.role == 'admin' %}
           <form class="inline" method="post" action="/jobs/{{ j.id }}/approve">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button class="btn btn-mini btn-primary">Approve</button>
           </form>
           {% endif %}

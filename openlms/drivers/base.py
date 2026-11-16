@@ -188,6 +188,16 @@ class DeviceDriver(ABC):
     def close(self) -> None: ...
 
 
+def close_quietly(driver: "DeviceDriver | None") -> None:
+    """Close *driver* without masking the caller's original exception."""
+    if driver is None:
+        return
+    try:
+        driver.close()
+    except Exception:  # pragma: no cover - cleanup must never raise
+        pass
+
+
 # --------------------------------------------------------------------------- #
 # Shared text-parsing helpers
 # --------------------------------------------------------------------------- #

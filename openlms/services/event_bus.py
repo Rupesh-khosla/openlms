@@ -74,3 +74,18 @@ def subscribe(since: int = 0) -> Iterator[dict]:
 
         if do_heartbeat and not pending:
             yield {"type": "heartbeat", "ts": time.time()}
+
+
+def snapshot_since(since: int = 0) -> list[dict]:
+    """Return buffered events newer than ``since`` without blocking.
+
+    Used by the async SSE endpoint so it never parks a worker thread. The
+    buffer is bounded (100 events), which is enough for reconnect catch-up.
+    """
+    with _lock:
+        return [ev for ev in list(_events) if ev["seq"] > since]
+
+
+def current_seq() -> int:
+    with _lock:
+        return _seq

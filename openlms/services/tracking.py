@@ -62,12 +62,23 @@ def collect_device(device_id: int) -> dict:
 
         now = utcnow()
         try:
-            # ---- MAC address table ---------------------------------------- #
+            # ---- collect BOTH tables before any DML ----------------------- #
+            # session.delete() below opens SQLite's write transaction
+            # immediately. Fetching ARP afterwards would hold that single
+            # writer lock for the whole SSH/SNMP round trip, stalling every
+            # other writer (logins included) for tens of seconds.
             try:
                 mac_entries = driver.get_mac_table()
             except Exception as exc:
                 log.warning("mac table collection failed on %s: %s", device.name, exc)
                 mac_entries = []
+            try:
+                arp_entries = driver.get_arp_table()
+            except Exception as exc:
+                log.warning("arp table collection failed on %s: %s", device.name, exc)
+                arp_entries = []
+
+            # ---- MAC address table ---------------------------------------- #
             for info in mac_entries:
                 mac = normalize_mac(info.mac)
                 entry = (
@@ -103,11 +114,6 @@ def collect_device(device_id: int) -> dict:
                     session.delete(entry)
 
             # ---- ARP table ------------------------------------------------ #
-            try:
-                arp_entries = driver.get_arp_table()
-            except Exception as exc:
-                log.warning("arp table collection failed on %s: %s", device.name, exc)
-                arp_entries = []
             seen_arp_ips: set[str] = set()
             for info in arp_entries:
                 mac = normalize_mac(info.mac)

@@ -1,16 +1,18 @@
 """FastAPI application factory."""
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi_csrf_protect import CsrfProtect
+from itsdangerous import BadData, SignatureExpired, URLSafeTimedSerializer
 from pydantic import BaseModel
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -21,6 +23,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .. import config
 from ..db import init_db, SessionLocal, User
 from ..security import verify_password
+from .session_guard import session_is_valid
 
 # Structured JSON logging
 class JsonFormatter(logging.Formatter):
@@ -84,13 +87,16 @@ REQUEST_LATENCY = Histogram("http_request_duration_seconds", "HTTP request laten
 
 class CsrfSettings(BaseModel):
     secret_key: str = config.SECRET_KEY
-    cookie_secure: bool = False  # Set to True in production with HTTPS
+    cookie_secure: bool = config.COOKIE_SECURE
     cookie_samesite: str = "lax"
     cookie_path: str = "/"
     header_name: str = "X-CSRF-Token"
     header_type: str = ""
     methods: set = {"POST", "PUT", "PATCH", "DELETE"}
     cookie_key: str = "csrf_token"
+    # Match the absolute session lifetime: a token minted for a form must not
+    # silently expire while the user's session is still valid.
+    max_age: int = config.SESSION_TTL_SECONDS
 
 
 @CsrfProtect.load_config
@@ -99,6 +105,9 @@ def get_csrf_config():
 
 
 def current_user(request: Request) -> User | None:
+    if not session_is_valid(request):
+        request.session.clear()
+        return None
     username = request.session.get("user")
     if not username:
         return None
@@ -122,7 +131,14 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="OpenLMS", version="1.0.0",
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
-    app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=config.SECRET_KEY,
+        session_cookie=config.SESSION_COOKIE,
+        max_age=config.SESSION_TTL_SECONDS,
+        same_site="lax",
+        https_only=config.COOKIE_SECURE,
+    )
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -133,30 +149,89 @@ def create_app() -> FastAPI:
         return RedirectResponse("/login", status_code=303)
 
     # ---- CSRF Protection --------------------------------------------------- #
+    # Enforced for every unsafe method (UI forms and JSON API alike). The
+    # token may arrive as the X-CSRF-Token header, a form field or a JSON
+    # field; it must match the signed csrf_token cookie. Validation is done
+    # here (not per-route) so a newly added POST cannot silently ship
+    # unprotected.
+    _CSRF_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+    _CSRF_COOKIE = "csrf_token"
+    _CSRF_HEADER = "X-CSRF-Token"
+    _csrf_serializer = URLSafeTimedSerializer(config.SECRET_KEY, salt="fastapi-csrf-token")
+
+    async def _submitted_csrf_token(request: Request) -> str:
+        token = (request.headers.get(_CSRF_HEADER) or "").strip()
+        if token:
+            return token
+        content_type = (
+            request.headers.get("content-type") or ""
+        ).split(";", 1)[0].strip().lower()
+        if content_type == "application/json":
+            try:
+                payload = json.loads((await request.body()) or b"{}")
+            except (TypeError, ValueError):
+                return ""
+            if isinstance(payload, dict):
+                return str(payload.get("csrf_token") or "").strip()
+            return ""
+        if content_type == "application/x-www-form-urlencoded":
+            # Read the raw body (not request.form()): only body() caches the
+            # payload for downstream middleware, form() consumes the stream.
+            from urllib.parse import parse_qsl
+
+            try:
+                raw = await request.body()
+                fields = dict(parse_qsl(raw.decode("latin-1"), keep_blank_values=True))
+            except (UnicodeDecodeError, ValueError):
+                return ""
+            return str(fields.get("csrf_token") or "").strip()
+        if content_type == "multipart/form-data":
+            try:
+                # Cache the body first; multipart.form() would otherwise
+                # consume the stream and break the route's own parsing.
+                await request.body()
+                form = await request.form()
+            except Exception:
+                return ""
+            value = form.get("csrf_token")
+            return value.strip() if isinstance(value, str) else ""
+        return ""
+
+    def _csrf_is_valid(request: Request, submitted: str, signed: str) -> bool:
+        if not submitted or not signed:
+            return False
+        try:
+            expected = _csrf_serializer.loads(
+                signed, max_age=config.SESSION_TTL_SECONDS
+            )
+        except (BadData, SignatureExpired):
+            return False
+        return bool(expected) and hmac.compare_digest(str(expected), submitted)
+
     @app.middleware("http")
     async def csrf_middleware(request: Request, call_next):
-        # Skip CSRF for safe methods
-        if request.method in {"GET", "HEAD", "OPTIONS"}:
+        if request.method not in _CSRF_METHODS:
             return await call_next(request)
-        
-        # Skip CSRF in test mode
         if getattr(app.state, "testing", False):
             return await call_next(request)
-        
-# For API endpoints, use header-based CSRF
+
+        submitted = await _submitted_csrf_token(request)
+        signed = request.cookies.get(_CSRF_COOKIE) or ""
+        if _csrf_is_valid(request, submitted, signed):
+            return await call_next(request)
+
+        message = "CSRF validation failed: missing or invalid token."
         if request.url.path.startswith("/api/"):
-            csrf_protect = CsrfProtect()
-            try:
-                await csrf_protect.validate_csrf(request)
-            except Exception as e:
-                from fastapi.responses import JSONResponse
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": f"CSRF validation failed: {str(e)}"}
-                )
-        
-        response = await call_next(request)
-        return response
+            return JSONResponse(status_code=403, content={"detail": message})
+        return HTMLResponse(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<title>403 Forbidden — OpenLMS</title></head><body>"
+            "<h1>403 Forbidden</h1>"
+            "<p>Your form session expired. Reload the page and try again.</p>"
+            "<p><a href=\"/\">Return to OpenLMS</a></p>"
+            "</body></html>",
+            status_code=403,
+        )
 
     # ---- Metrics Middleware ------------------------------------------------ #
     @app.middleware("http")
@@ -172,6 +247,41 @@ def create_app() -> FastAPI:
         REQUEST_COUNT.labels(method=method, endpoint=endpoint, status=status).inc()
         REQUEST_LATENCY.labels(method=method, endpoint=endpoint).observe(duration)
         
+        return response
+
+    # ---- Security headers -------------------------------------------------- #
+    # CSP allows inline scripts/styles because the templates embed small
+    # bootstrap blocks; everything else is same-origin. frame-ancestors none
+    # plus X-Frame-Options stops clickjacking.
+    _CSP = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://d3js.org; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'; "
+        "frame-ancestors 'none'"
+    )
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        headers = response.headers
+        headers.setdefault("Content-Security-Policy", _CSP)
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Referrer-Policy", "same-origin")
+        headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), payment=()",
+        )
+        if config.COOKIE_SECURE:
+            headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return response
 
     @app.exception_handler(HTTPExceptionRedirect)
@@ -237,6 +347,10 @@ def create_app() -> FastAPI:
             log.info("syslog listener on udp/%d", config.SYSLOG_PORT)
         except OSError as exc:
             log.warning("syslog listener not started: %s", exc)
+        try:
+            jobs.reconcile_stuck_jobs()
+        except Exception as exc:  # never block startup on history repair
+            log.warning("stuck job reconciliation failed: %s", exc)
         jobs.scheduler.start()
         log.info("job scheduler started")
 

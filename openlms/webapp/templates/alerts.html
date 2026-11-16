@@ -110,6 +110,7 @@
         <td class="actions">
           {% if o.status == 'active' %}
 <form class="inline" method="post" action="/alerts/{{ o.id }}/ack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <button class="btn btn-mini">Ack</button>
           </form>
           {% endif %}
@@ -138,6 +139,7 @@
             <div class="alert-detail-actions">
               {% if o.status == 'active' %}
               <form class="inline" method="post" action="/alerts/{{ o.id }}/ack">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button class="btn btn-mini btn-warning">Acknowledge</button>
               </form>
               {% endif %}

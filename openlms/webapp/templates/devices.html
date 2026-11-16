@@ -146,6 +146,14 @@
 </div>
 
 <script>
+/* Discovery results include device-supplied hostnames/models. Escape every
+   interpolated value before it reaches innerHTML. */
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+  });
+}
+
 function switchTab(tab) {
   document.querySelectorAll('.tab').forEach(function(t) { t.classList.remove('active'); });
   document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.remove('active'); c.style.display = 'none'; });
@@ -198,22 +206,22 @@ async function discoverRange(e) {
     const data = await resp.json();
     
     if (!resp.ok) {
-      statusDiv.innerHTML = `<p style="color:red">Error: ${data.detail || data.error || 'Request failed'}</p>`;
+      statusDiv.innerHTML = `<p class="text-error">Error: ${escapeHtml(data.detail || data.error || 'Request failed')}</p>`;
     } else if (data.error) {
-      statusDiv.innerHTML = `<p style="color:red">${data.error}</p>`;
+      statusDiv.innerHTML = `<p class="text-error">${escapeHtml(data.error)}</p>`;
     } else if (!data.devices || !Array.isArray(data.devices)) {
-      statusDiv.innerHTML = `<p style="color:red">Error: Unexpected response format</p>`;
+      statusDiv.innerHTML = `<p class="text-error">Error: Unexpected response format</p>`;
     } else {
-      statusDiv.innerHTML = `<p>Scanned <strong>${data.scanned}</strong> IPs, found <strong>${data.discovered}</strong> devices</p>`;
+      statusDiv.innerHTML = `<p>Scanned <strong>${escapeHtml(data.scanned)}</strong> IPs, found <strong>${escapeHtml(data.discovered)}</strong> devices</p>`;
       if (data.devices.length > 0) {
         let html = '<table><caption class="sr-only">Scan results</caption><thead><tr><th>IP</th><th>Name</th><th>Model</th><th>Connection</th><th>Status</th></tr></thead><tbody>';
         for (const d of data.devices) {
           html += `<tr>
-            <td class="mono">${d.ip}</td>
-            <td>${d.name}</td>
-            <td>${d.model}</td>
-            <td>${d.driver}</td>
-            <td><span class="badge badge-ok">${d.added ? 'Added' : d.note || 'Exists'}</span></td>
+            <td class="mono">${escapeHtml(d.ip)}</td>
+            <td>${escapeHtml(d.name)}</td>
+            <td>${escapeHtml(d.model)}</td>
+            <td>${escapeHtml(d.driver)}</td>
+            <td><span class="badge badge-ok">${escapeHtml(d.added ? 'Added' : d.note || 'Exists')}</span></td>
           </tr>`;
         }
         html += '</tbody></table>';
@@ -223,7 +231,7 @@ async function discoverRange(e) {
       }
     }
   } catch (err) {
-    statusDiv.innerHTML = `<p style="color:red">Error: ${err.message}</p>`;
+    statusDiv.innerHTML = `<p class="text-error">Error: ${escapeHtml(err.message)}</p>`;
   }
   
   btn.disabled = false;

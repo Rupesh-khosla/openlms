@@ -22,9 +22,21 @@ PORT = int(os.getenv("OPENLMS_PORT", "8000"))
 SECRET_KEY = os.getenv("OPENLMS_SECRET_KEY", "")  # set in app startup if empty
 SESSION_COOKIE = "openlms_session"
 SESSION_TTL_SECONDS = int(os.getenv("OPENLMS_SESSION_TTL", str(12 * 3600)))
+# Session cookies are HTTP-only by default. Enable OPENLMS_COOKIE_SECURE=1 when
+# the app is served over HTTPS (it must be set behind a TLS terminator too).
+COOKIE_SECURE = os.getenv("OPENLMS_COOKIE_SECURE", "0").lower() in ("1", "true", "yes", "on")
 # Fernet key used to encrypt device credentials at rest.  If unset a key is
 # generated on first start and persisted to the data directory.
 CREDENTIAL_KEY_FILE = DATA_DIR / ".credential_key"
+# Written only when the server has to bootstrap an admin account without
+# OPENLMS_ADMIN_PASSWORD. Read it once, log in, then change the password.
+INITIAL_ADMIN_PASSWORD_FILE = DATA_DIR / "initial_admin_password.txt"
+
+# --- Safety limits ---
+# Hard cap on a single range-discovery request. /24 = 254 hosts, a /20 = 4094.
+MAX_DISCOVERY_HOSTS = int(os.getenv("OPENLMS_MAX_DISCOVERY_HOSTS", "4096"))
+# Concurrent SSE streams allowed per process before new connections get 503.
+SSE_MAX_CONNECTIONS = int(os.getenv("OPENLMS_SSE_MAX_CONNECTIONS", "100"))
 
 # --- Database ---
 DATABASE_URL = os.getenv("OPENLMS_DATABASE_URL", f"sqlite:///{DATA_DIR / 'openlms.db'}")
@@ -55,16 +67,26 @@ SMTP_PASSWORD = os.getenv("OPENLMS_SMTP_PASSWORD", "")
 WEBHOOK_URL = os.getenv("OPENLMS_WEBHOOK_URL", "")
 
 # --- Misc ---
-DEFAULT_ADMIN_PASSWORD = os.getenv("OPENLMS_ADMIN_PASSWORD", "admin123")
+# Fail closed: never ship a known default credential. When this is empty on a
+# fresh database the server generates a random one-time password and writes it
+# to INITIAL_ADMIN_PASSWORD_FILE.
+DEFAULT_ADMIN_PASSWORD = os.getenv("OPENLMS_ADMIN_PASSWORD", "")
 REPORTS = {"format": ["json", "csv"]}
-JOB_RETENTION_RUNS = 100
 
-# Device drivers — Telnet only (SSH disabled)
+# Device drivers — SSH is the default, Telnet is opt-in per device.
+NETMIKO_SSH_DEVICE_TYPES = {
+    "ios": "cisco_ios",
+    "ios-xe": "cisco_ios",
+    "ios-xr": "cisco_xr",
+    "nx-os": "cisco_nxos",
+    "asa": "cisco_asa",
+}
 NETMIKO_TELNET_DEVICE_TYPES = {
     "ios": "cisco_ios_telnet",
     "ios-xe": "cisco_ios_telnet",
     "ios-xr": "cisco_xr_telnet",
     "nx-os": "cisco_nxos_telnet",
+    "asa": "cisco_asa_telnet",
 }
 
 for _d in (DATA_DIR, CONFIG_ARCHIVE_DIR, BACKUP_DIR, LOG_DIR):
@@ -77,3 +99,7 @@ if not SECRET_KEY:
     else:
         SECRET_KEY = secrets.token_hex(32)
         _sk_file.write_text(SECRET_KEY)
+        try:
+            _sk_file.chmod(0o600)
+        except OSError:  # pragma: no cover - Windows ACLs, best effort
+            pass

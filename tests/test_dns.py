@@ -203,6 +203,6 @@ def test_admin_page_shows_dns_panel(seeded, client):
 
 
 def test_clear_cache_route(seeded, client):
-    r = client.get("/admin/settings/dns/cache/clear", follow_redirects=False)
+    r = client.post("/admin/settings/dns/cache/clear", follow_redirects=False)
     assert r.status_code == 303
     assert dns.cache_stats()["entries"] == 0

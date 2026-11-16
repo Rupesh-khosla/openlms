@@ -71,7 +71,12 @@ def main() -> None:
     signal.signal(signal.SIGINT, _handle_sigint)
 
     print(f"\n  OpenLMS running on http://{args.host}:{args.port}")
-    print(f"  Login:    admin / admin123")
+    if config.DEFAULT_ADMIN_PASSWORD:
+        print("  Login:    admin (password from OPENLMS_ADMIN_PASSWORD)")
+    elif config.INITIAL_ADMIN_PASSWORD_FILE.exists():
+        print(f"  Login:    admin / see {config.INITIAL_ADMIN_PASSWORD_FILE}")
+    else:
+        print("  Login:    admin (set OPENLMS_ADMIN_PASSWORD or change the password in the UI)")
     print(f"  Syslog:   UDP port {config.SYSLOG_PORT}")
     print(f"\n  Press Ctrl+C to stop the server.\n")
     print("=" * 48)

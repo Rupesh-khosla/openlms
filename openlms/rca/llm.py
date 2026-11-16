@@ -102,8 +102,15 @@ class OllamaProvider(LLMProvider):
         import requests
         # Local CPU inference needs far more headroom than a cloud API:
         # a cold model load plus a 1200-token RCA answer measured 40s+ on
-        # the target box (qwen3:0.6b).
+        # the target box (qwen3:0.6b). Bounded by rca.llm_timeout_seconds.
         timeout = _env_int("OLLAMA_TIMEOUT", 180)
+        try:
+            from ..services.settings import get_setting_override
+            override = (get_setting_override("rca.llm_timeout_seconds") or "").strip()
+            if override:
+                timeout = max(10, min(900, int(override)))
+        except Exception:
+            pass
         options = {"num_predict": max_tokens, "temperature": 0.1, "num_ctx": 4096}
         # qwen3 hybrid-thinking models burn the whole token budget on
         # reasoning prose unless disabled (835 tok thinking vs 300 tok JSON).

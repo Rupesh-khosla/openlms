@@ -34,8 +34,11 @@ class SSHDriver(DeviceDriver):
     # ----- connection management ------------------------------------------ #
 
     def _device_type(self) -> str:
-        from ..config import NETMIKO_TELNET_DEVICE_TYPES
-        return NETMIKO_TELNET_DEVICE_TYPES.get(self.access.platform, "cisco_ios_telnet")
+        from ..config import NETMIKO_SSH_DEVICE_TYPES, NETMIKO_TELNET_DEVICE_TYPES
+        table = NETMIKO_TELNET_DEVICE_TYPES if self._use_telnet else NETMIKO_SSH_DEVICE_TYPES
+        return table.get(self.access.platform) or (
+            "cisco_ios_telnet" if self._use_telnet else "cisco_ios"
+        )
 
     def _connect(self):
         if self._conn is not None:
@@ -47,6 +50,7 @@ class SSHDriver(DeviceDriver):
         self._conn = ConnectHandler(
             device_type=self._device_type(),
             host=self.access.mgmt_ip,
+            port=23 if self._use_telnet else 22,
             username=self.access.username or "",
             password=self.access.password or "",
             secret=self.access.enable_password,
@@ -68,7 +72,8 @@ class SSHDriver(DeviceDriver):
             return conn.send_command(command, read_timeout=int(self._timeout))
         except Exception as exc:
             self.close()
-            raise ConnectionError(f"SSH to {self.access.mgmt_ip} failed: {exc}") from exc
+            proto = "Telnet" if self._use_telnet else "SSH"
+            raise ConnectionError(f"{proto} to {self.access.mgmt_ip} failed: {exc}") from exc
 
     # ----- DeviceDriver implementation ------------------------------------ #
 
@@ -390,5 +395,6 @@ def get_driver(access: DeviceAccess, prefer: str = "auto", timeout: float = 5.0)
         except (OSError, socket.timeout):
             continue
     
-    # Default to Telnet if neither responds
-    return SSHDriver(access, use_telnet=True, timeout=timeout)
+    # Default to SSH when neither port responds; the poller will mark the
+    # device unreachable rather than silently downgrading to Telnet.
+    return SSHDriver(access, use_telnet=False, timeout=timeout)

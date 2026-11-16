@@ -5,7 +5,7 @@
   --bg-panel: #171e2e;
   --bg-panel-2: #1c2438;
   --bg-sunken: #0d1220; /* inputs, code blocks, graph canvas — darker than panels */
-  --bg-sidebar: #0b0f18;
+  --bg-sidebar: #0f1420; /* same as --bg: the rail follows the page surface */
   --border: #2a3450;
   --text: #dbe2f0;
   --text-muted: #97a1b8;
@@ -14,17 +14,31 @@
   --accent-hover: #6da0ff;
   --accent-fill: #2563eb; /* dark accent for white-text surfaces (≥4.5:1) */
   --accent-fill-hover: #1d4ed8;
-  --brand-blue: #008ACD;      /* LMS logo + login Sign in (from brand palette) */
-  --brand-blue-hover: #0077b3;
+  --brand-blue: #00719f;      /* LMS logo + login Sign in (white text ≥4.5:1) */
+  --brand-blue-hover: #005f86;
   --ok: #16A34A;              /* calm green — up status */
   --warn: #f59e0b;
   --crit: #DC2626;            /* loud red — down status */
   --crit-text: #F1928F;       /* red text on dark/tinted bg (≥4.5:1) */
   --unk: #94A3B8;             /* neutral slate — unknown status */
   --info: #38bdf8;
-  --ok-text: #16A34A;         /* status text on tinted chips (AA) — dark = graphic value */
+  --ok-text: #22c55e;         /* status text on tinted chips (AA) */
   --warn-text: #f59e0b;
   --info-text: #38bdf8;
+  --ok-fill: #116b34;         /* white-text success surface (≥4.5:1) */
+  --crit-fill: #b91c1c;       /* white-text danger surface (≥4.5:1) */
+  --tint-ok-bg: rgba(22, 163, 74, 0.16);
+  --tint-ok-bd: rgba(22, 163, 74, 0.40);
+  --tint-warn-bg: rgba(245, 158, 11, 0.16);
+  --tint-warn-bd: rgba(245, 158, 11, 0.40);
+  --tint-crit-bg: rgba(220, 38, 38, 0.18);
+  --tint-crit-bd: rgba(220, 38, 38, 0.40);
+  --tint-info-bg: rgba(56, 189, 248, 0.14);
+  --tint-info-bd: rgba(56, 189, 248, 0.40);
+  --tint-muted-bg: rgba(138, 148, 171, 0.15);
+  --tint-muted-bd: rgba(138, 148, 171, 0.35);
+  --row-faded-bg: #0d1220;   /* recessed band for cleared rows (keeps links ≥4.5:1) */
+  --scroll-thumb: #5f6c8a;   /* themed scrollbars (≥3:1 against the track) */
   --diff-add-fg: #6ee7a0;
   --diff-del-fg: #fca5a5;
   --mono: "SFMono-Regular", ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -39,26 +53,40 @@ html[data-theme="light"] {
   --bg-panel: #ffffff;
   --bg-panel-2: #e9eff6;
   --bg-sunken: #f7f9fc;
-  --bg-sidebar: #fbfcfe;
+  --bg-sidebar: #f2f5f9; /* same as --bg: the rail follows the page surface */
   --border: #d7dfe9;
   --text: #2c3540;
-  --text-muted: #69747f;
-  --muted-strong: #55606c;
-  --accent: #017cad;
-  --accent-hover: #016494;
-  --accent-fill: #017cad;
-  --accent-fill-hover: #016494;
+  --text-muted: #5a6470;
+  --muted-strong: #4f5a66;
+  --accent: #016494;
+  --accent-hover: #014f75;
+  --accent-fill: #016494;
+  --accent-fill-hover: #014f75;
   --ok: #15803D;
   --warn: #d97706;
   --crit: #B91C1C;
-  --crit-text: #c75454;
-  --unk: #64748B;
+  --crit-text: #991b1b;
+  --unk: #55606c;
   --info: #00a2d3;
-  --ok-text: #15803D;
-  --warn-text: #9d5705;
+  --ok-text: #116b34;
+  --warn-text: #854d0e;
   --info-text: #0d6f9c;
-  --diff-add-fg: #157f3c;
-  --diff-del-fg: #b83232;
+  --ok-fill: #116b34;
+  --crit-fill: #b91c1c;
+  --tint-ok-bg: #dcf1e4;
+  --tint-ok-bd: #a9d9b9;
+  --tint-warn-bg: #fef0da;
+  --tint-warn-bd: #f0cf9b;
+  --tint-crit-bg: #f9d8d8;
+  --tint-crit-bd: #eeb4b4;
+  --tint-info-bg: #e3f6fe;
+  --tint-info-bd: #a9d9ea;
+  --tint-muted-bg: #edeff2;
+  --tint-muted-bd: #d3d8e0;
+  --row-faded-bg: #edeff2;
+  --scroll-thumb: #7d8a9c;
+  --diff-add-fg: #116b34;
+  --diff-del-fg: #991b1b;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -68,6 +96,13 @@ body {
 }
 a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--accent-hover); }
+
+/* --- themed scrollbars: color only, never width/behavior. Styling the
+   ::-webkit-scrollbar pseudos would force classic (space-taking) scrollbars
+   and change the rail's content width, which in turn resized the nav icons.
+   scrollbar-color is honored by Chromium 121+ and Firefox without altering
+   scrollbar geometry, so the rail's icons and spacing stay exactly as before. --- */
+html { scrollbar-color: var(--scroll-thumb) transparent; }
 
 .layout { display: flex; min-height: 100vh; }
 
@@ -93,7 +128,9 @@ a:hover { color: var(--accent-hover); }
 .live-controls { display: flex; gap: 6px; }
 .live-controls .btn-mini { flex: 1; min-width: 0; }
 /* collapsible rail: shared bits (visible labels/icons on mobile; desktop rail hides them via media query) */
-.nav-ic { width: 18px; height: 18px; flex-shrink: 0; display: none; }
+/* max-width:none keeps the 18px rail icons at full size: the global
+   `svg { max-width:100% }` was clamping them to the link's narrow content box. */
+.nav-ic { width: 18px; height: 18px; flex: 0 0 18px; max-width: none; display: none; }
 .rail-hint { display: none; }
 .who-avatar { display: none; }
 /* U2: htmx request progress bar */
@@ -128,10 +165,13 @@ body.hx-busy #hx-progress { opacity: 1; width: 100%; transition: width 1.2s ease
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; }
-tr.row-faded { opacity: 0.45; }
 tr.row-critical { background: rgba(220, 38, 38, 0.08); }
 tr.row-warning { background: rgba(245, 158, 11, 0.07); }
 tr.row-info { background: rgba(56, 189, 248, 0.05); }
+/* Cleared/acknowledged rows: neutral tint + muted ink. Using opacity would
+   composite every child (badges, links, mono text) below AA contrast. */
+tr.row-faded { background: var(--row-faded-bg); }
+tr.row-faded td { color: var(--text-muted); }
 td.actions { white-space: nowrap; }
 
 /* --- badges --- */
@@ -139,24 +179,24 @@ td.actions { white-space: nowrap; }
   display: inline-block; padding: 1px 8px; border-radius: 999px;
   font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
 }
-.badge-ok { background: rgba(22, 163, 74, 0.15); color: var(--ok-text); }
-.badge-warning { background: rgba(245, 158, 11, 0.15); color: var(--warn-text); }
-.badge-critical { background: rgba(220, 38, 38, 0.18); color: var(--crit-text); }
-.badge-info { background: rgba(56, 189, 248, 0.14); color: var(--info-text); }
-.badge-muted { background: rgba(138, 148, 171, 0.15); color: var(--text-muted); }
-.badge-virtual { background: rgba(56, 189, 248, 0.2); color: var(--info-text); border: 1px solid rgba(56,189,248,.4); }
-.badge-reserved { background: rgba(245, 158, 11, 0.18); color: var(--warn-text); }
-.badge-stale { background: rgba(138, 148, 171, 0.12); color: var(--text-muted); font-style: italic; }
+.badge-ok { background: var(--tint-ok-bg); color: var(--ok-text); }
+.badge-warning { background: var(--tint-warn-bg); color: var(--warn-text); }
+.badge-critical { background: var(--tint-crit-bg); color: var(--crit-text); }
+.badge-info { background: var(--tint-info-bg); color: var(--info-text); }
+.badge-muted { background: var(--tint-muted-bg); color: var(--text-muted); }
+.badge-virtual { background: var(--tint-info-bg); color: var(--info-text); border: 1px solid var(--tint-info-bd); }
+.badge-reserved { background: var(--tint-warn-bg); color: var(--warn-text); }
+.badge-stale { background: var(--tint-muted-bg); color: var(--text-muted); font-style: italic; }
 .sev-badge {
   display: inline-block; padding: 1px 8px; border-radius: 999px;
   font-size: 11px; font-weight: 700; font-family: var(--mono);
   text-transform: uppercase; letter-spacing: 0.4px; min-width: 32px; text-align: center;
 }
-.sev-crit, .sev-critical { background: rgba(220, 38, 38, 0.18); color: var(--crit-text); }
-.sev-err { background: rgba(220, 38, 38, 0.14); color: var(--crit-text); }
-.sev-warning { background: rgba(245, 158, 11, 0.18); color: var(--warn-text); }
-.sev-notice, .sev-info { background: rgba(56, 189, 248, 0.14); color: var(--info-text); }
-.sev-debug { background: rgba(138, 148, 171, 0.15); color: var(--text-muted); }
+.sev-crit, .sev-critical { background: var(--tint-crit-bg); color: var(--crit-text); }
+.sev-err { background: var(--tint-crit-bg); color: var(--crit-text); }
+.sev-warning { background: var(--tint-warn-bg); color: var(--warn-text); }
+.sev-notice, .sev-info { background: var(--tint-info-bg); color: var(--info-text); }
+.sev-debug { background: var(--tint-muted-bg); color: var(--text-muted); }
 
 /* --- buttons / forms --- */
 .btn {
@@ -180,6 +220,9 @@ form input, form select, form textarea {
   border-radius: 7px; font-size: 13px; font-family: inherit;
 }
 form input:focus, form select:focus, form textarea:focus { outline: none; border-color: var(--accent); }
+/* Placeholder hints must clear AA in both themes (UA default is ~4:1 on our inputs) */
+input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
+input::-webkit-input-placeholder, textarea::-webkit-input-placeholder { color: var(--text-muted); opacity: 1; }
 form.inline { display: inline; }
 form.inline input, form.inline select { display: inline-block; width: auto; }
 form.inline button { vertical-align: middle; }
@@ -330,7 +373,9 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .tabs a { padding: 5px 12px; border-radius: 7px; background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-muted); font-size: 12px; font-weight: 600; text-transform: capitalize; }
 .tabs a.active { background: var(--bg-panel-2); color: var(--text); border-color: var(--accent); }
-.alert-error { background: rgba(220, 38, 38, 0.15); color: var(--crit-text); border: 1px solid rgba(220, 38, 38, 0.4); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+.alert-error { background: var(--tint-crit-bg); color: var(--crit-text); border: 1px solid var(--tint-crit-bd); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+.alert-ok { background: var(--tint-ok-bg); color: var(--ok-text); border: 1px solid var(--tint-ok-bd); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+.text-error { color: var(--crit-text); }
 .topo-graph { background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 8px; height: 600px; padding: 0; overflow: hidden; position: relative; }
 
 /* --- code & diff --- */
@@ -351,6 +396,23 @@ pre.code, pre.diff {
 }
 .login-card .brand { padding: 0 0 6px; }
 .login-card p { margin: 0 0 18px; }
+
+/* --- transient chrome (toast / permission banner) --- */
+.toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 9999;
+  background: var(--bg-panel-2); color: var(--text); border: 1px solid var(--border);
+  padding: 10px 18px; border-radius: 6px; font-size: 13px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); opacity: 0; transition: opacity 0.3s;
+}
+.toast.on { opacity: 1; }
+.notif-banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+  background: var(--brand-blue); color: #fff; padding: 12px 20px;
+  text-align: center; font-size: 14px; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); border: 0; width: 100%; font-family: inherit;
+}
+.notif-banner.ok { background: var(--ok-fill); }
+.notif-banner.err { background: var(--crit-fill); }
 
 /* --- IPAM subnet cards --- */
 .ipam-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 14px; }
@@ -395,8 +457,12 @@ pre.code, pre.diff {
 .ip-cell.reserved_used { background: rgba(245, 158, 11, 0.18); border-color: var(--warn); }
 .ip-cell.virtual { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.45); }
 .ip-cell.duplicate { background: rgba(220, 38, 38, 0.18); border-color: var(--crit); animation: pulse-crit 1.4s ease-in-out infinite; }
-.ip-cell.stale { opacity: 0.55; }
-.ip-cell.network, .ip-cell.broadcast { opacity: 0.35; cursor: default; }
+/* De-emphasised cells: tinted fill + muted ink, never opacity (opacity
+   multiplies the text colour and pushes it under 4.5:1). */
+.ip-cell.stale { background: var(--tint-muted-bg); }
+.ip-cell.stale .ip-addr { color: var(--text-muted); }
+.ip-cell.network, .ip-cell.broadcast { background: var(--tint-muted-bg); border-style: dashed; cursor: default; }
+.ip-cell.network .ip-addr, .ip-cell.broadcast .ip-addr { color: var(--text-muted); }
 @keyframes pulse-crit {
   0%, 100% { box-shadow: 0 0 0 0 rgba(241,146,143,.4); }
   50% { box-shadow: 0 0 0 4px rgba(241,146,143,0); }
@@ -534,7 +600,7 @@ main.content pre { max-width: 100%; overflow-x: auto; }
     display: block; position: absolute; top: 74px; right: 2px;
     width: 14px; text-align: center;
     color: var(--text-muted); font-size: 15px; line-height: 1;
-    pointer-events: none; opacity: .75;
+    pointer-events: none; opacity: 1;
     transition: opacity .2s ease;
   }
   .sidebar:hover .rail-hint, .sidebar:focus-within .rail-hint { opacity: 0; }

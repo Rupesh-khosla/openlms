@@ -11,7 +11,7 @@ from alembic import context
 # Add the project root to sys.path so we can import openlms
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from openlms.db import Base, init_db
+from openlms.db import Base
 from openlms import config as openlms_config
 
 # this is the Alembic Config object, which provides
@@ -38,6 +38,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        compare_type=True,
+        render_as_batch=True,
     )
 
     with context.begin_transaction():
@@ -45,10 +47,12 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode."""
-    # Initialize the database first (creates tables if they don't exist)
-    init_db()
-    
+    """Run migrations in 'online' mode.
+
+    The schema itself is owned by the app's ``init_db``/migrations; this
+    function must NOT create tables before alembic runs, otherwise the
+    revision history is bypassed and migrations become no-ops.
+    """
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
@@ -57,7 +61,10 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+            render_as_batch=True,
         )
 
         with context.begin_transaction():

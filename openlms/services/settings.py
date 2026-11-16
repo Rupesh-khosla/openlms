@@ -148,6 +148,114 @@ SETTINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "max": "30",
         "description": "Subprocess timeout for each ping command.",
     },
+    "ping.up_threshold": {
+        "group": "Ping Service",
+        "label": "Recovery Threshold",
+        "type": "number",
+        "default": "2",
+        "min": "1",
+        "max": "100",
+        "description": "Consecutive successful pings before a down device is marked up again.",
+    },
+
+    # ---- Retention -------------------------------------------------------- #
+    "retention.enabled": {
+        "group": "Retention",
+        "label": "Enable Automatic Pruning",
+        "type": "boolean",
+        "default": "true",
+        "description": "Run the scheduled retention job that trims historical data.",
+    },
+    "retention.interval_hours": {
+        "group": "Retention",
+        "label": "Prune Interval (hours)",
+        "type": "number",
+        "default": "24",
+        "min": "1",
+        "max": "720",
+        "description": "How often the retention job runs.",
+    },
+    "retention.alerts_days": {
+        "group": "Retention",
+        "label": "Cleared Alerts (days)",
+        "type": "number",
+        "default": "30",
+        "min": "1",
+        "max": "3650",
+        "description": "Delete cleared alerts older than this. Active alerts are never pruned.",
+    },
+    "retention.stp_history_days": {
+        "group": "Retention",
+        "label": "STP History (days)",
+        "type": "number",
+        "default": "30",
+        "min": "1",
+        "max": "3650",
+        "description": "Delete STP snapshots older than this.",
+    },
+    "retention.metrics_days": {
+        "group": "Retention",
+        "label": "Metrics (days)",
+        "type": "number",
+        "default": "30",
+        "min": "1",
+        "max": "3650",
+        "description": "Delete polled metrics older than this.",
+    },
+    "retention.syslog_days": {
+        "group": "Retention",
+        "label": "Syslog (days)",
+        "type": "number",
+        "default": "30",
+        "min": "1",
+        "max": "3650",
+        "description": "Delete syslog messages older than this.",
+    },
+    "retention.topology_events_days": {
+        "group": "Retention",
+        "label": "Topology Events (days)",
+        "type": "number",
+        "default": "30",
+        "min": "1",
+        "max": "3650",
+        "description": "Delete topology change events older than this.",
+    },
+    "retention.job_runs_days": {
+        "group": "Retention",
+        "label": "Job Runs (days)",
+        "type": "number",
+        "default": "30",
+        "min": "1",
+        "max": "3650",
+        "description": "Delete finished job runs older than this.",
+    },
+    "retention.config_versions_per_device": {
+        "group": "Retention",
+        "label": "Config Versions per Device",
+        "type": "number",
+        "default": "20",
+        "min": "1",
+        "max": "1000",
+        "description": "Keep at most this many configuration versions per device.",
+    },
+    "alerts.reopen_cooldown_seconds": {
+        "group": "Live Alerts",
+        "label": "Alert Reopen Cooldown (seconds)",
+        "type": "number",
+        "default": "300",
+        "min": "0",
+        "max": "86400",
+        "description": "Reuse a recently cleared alert row instead of inserting a new one when the same condition flaps.",
+    },
+    "jobs.stuck_hours": {
+        "group": "Jobs",
+        "label": "Stuck Run Timeout (hours)",
+        "type": "number",
+        "default": "2",
+        "min": "1",
+        "max": "72",
+        "description": "Runs left in 'running' longer than this are marked failed at startup.",
+    },
 
     # ---- User Tracking --------------------------------------------------- #
     "tracking.batch_size": {
@@ -279,6 +387,27 @@ SETTINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "max": "7",
         "description": "Syslog messages at or below this severity (0=crit..7=debug) trigger alerts.",
     },
+    "syslog.flood_window_seconds": {
+        "group": "Syslog",
+        "label": "Flood Window (seconds)",
+        "type": "number",
+        "default": "60",
+        "min": "10",
+        "max": "3600",
+        "description": "Window used to detect a device stuck in a syslog loop.",
+    },
+    "syslog.flood_max_per_window": {
+        "group": "Syslog",
+        "label": "Max Alerts per Window",
+        "type": "number",
+        "default": "50",
+        "min": "1",
+        "max": "10000",
+        "description": (
+            "Identical syslog lines beyond this many per window are still "
+            "stored but no longer create alerts."
+        ),
+    },
 
     # ---- DNS ------------------------------------------------------------- #
     "dns.enabled": {
@@ -317,15 +446,6 @@ SETTINGS_REGISTRY: dict[str, dict[str, Any]] = {
     },
 
     # ---- Backup ---------------------------------------------------------- #
-    "backup.retention_runs": {
-        "group": "Backup",
-        "label": "Job Run Retention",
-        "type": "number",
-        "default": "100",
-        "min": "10",
-        "max": "10000",
-        "description": "Number of historical job runs to keep.",
-    },
 
     # ---- SSH / Driver ---------------------------------------------------- #
     "driver.ssh_timeout": {
@@ -407,6 +527,18 @@ SETTINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "type": "string",
         "default": "qwen3:0.6b",
         "description": "Model name for Ollama inference.",
+    },
+    "rca.llm_timeout_seconds": {
+        "group": "RCA / LLM",
+        "label": "LLM Timeout (seconds)",
+        "type": "number",
+        "default": "180",
+        "min": "10",
+        "max": "900",
+        "description": (
+            "Maximum time to wait for one local inference. A timeout skips "
+            "the LLM advisory and keeps the deterministic RCA."
+        ),
     },
 
     # ---- UI --------------------------------------------------------------- #

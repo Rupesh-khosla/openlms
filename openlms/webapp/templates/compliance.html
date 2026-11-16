@@ -4,6 +4,7 @@
 {% block page_title %}Configuration Compliance{% endblock %}
 {% block page_actions %}
   <form class="inline" method="post" action="/compliance/run">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="btn btn-primary">Run checks now</button>
   </form>
 {% endblock %}
@@ -21,6 +22,7 @@
           <td class="mono small">{{ r.pattern }}</td>
           <td>
             <form class="inline" method="post" action="/compliance/rules/{{ r.id }}/delete">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button class="btn btn-mini btn-danger">Delete</button>
             </form>
           </td>
@@ -34,6 +36,7 @@
   <section class="panel">
     <h2>Add rule</h2>
     <form method="post" action="/compliance/rules/add">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <fieldset class="form-fieldset">
         <legend class="sr-only">Rule details</legend>
         <label>Name <input name="name" required></label>

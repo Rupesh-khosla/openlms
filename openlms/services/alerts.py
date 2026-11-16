@@ -6,6 +6,7 @@ import logging
 import smtplib
 import threading
 import urllib.request
+from datetime import timedelta
 from email.mime.text import MIMEText
 from typing import Optional
 
@@ -14,8 +15,14 @@ from sqlalchemy.exc import IntegrityError
 from ..db import Alert, Device, SessionLocal, utcnow
 from .. import config
 from . import event_bus
+from .settings import get_setting_int
 
-_lock = threading.Lock()
+# NOTE: no process-wide lock around alert writes. Callers such as
+# topology.collect_stp already hold SQLite's single write lock when they call
+# raise_alert(); taking a Python lock here while waiting for the same database
+# lock (or vice versa) deadlocks both threads until the 60s busy timeout.
+# Dedup is guaranteed by the partial unique index uq_alerts_active_fingerprint
+# plus the SAVEPOINT retry below, so no application lock is needed.
 log = logging.getLogger("openlms.alerts")
 
 
@@ -56,6 +63,25 @@ def _notify(alert: Alert) -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _publish_raised(session, alert: Alert) -> None:
+    device_name = ""
+    if alert.device_id:
+        dev = session.get(Device, alert.device_id)
+        if dev:
+            device_name = dev.name
+    event_bus.publish("alert", {
+        "action": "raised",
+        "id": alert.id,
+        "device_id": alert.device_id,
+        "device_name": device_name,
+        "kind": alert.kind,
+        "severity": alert.severity,
+        "message": alert.message,
+        "status": "active",
+        "opened_at": str(alert.opened_at),
+    })
+
+
 def raise_alert(
     session,
     device_id: Optional[int],
@@ -73,7 +99,64 @@ def raise_alert(
     rows) rolls back only the attempted insert, then reuses the winner.
     """
     fp = fingerprint or f"{kind}:{device_id}"
-    with _lock:
+    existing = (
+        session.query(Alert)
+        .filter(Alert.fingerprint == fp, Alert.status.in_(("active", "acknowledged")))
+        .first()
+    )
+    if existing:
+        existing.detail = detail or existing.detail
+        existing.severity = severity
+        return existing
+
+    # Flap damping: if this fingerprint was cleared very recently, reopen
+    # the existing row instead of inserting a new one. Without this, a
+    # flapping link creates a fresh alert row every few seconds and the
+    # alerts table grows without bound.
+    cooldown = get_setting_int("alerts.reopen_cooldown_seconds", 300)
+    if cooldown > 0:
+        cutoff = utcnow() - timedelta(seconds=cooldown)
+        recent = (
+            session.query(Alert)
+            .filter(
+                Alert.fingerprint == fp,
+                Alert.status == "cleared",
+                Alert.cleared_at.isnot(None),
+                Alert.cleared_at >= cutoff,
+            )
+            .order_by(Alert.cleared_at.desc())
+            .first()
+        )
+        if recent is not None:
+            recent.status = "active"
+            recent.severity = severity
+            recent.message = message[:250]
+            recent.detail = detail
+            recent.opened_at = utcnow()
+            recent.acknowledged_at = None
+            recent.acknowledged_by = None
+            recent.cleared_at = None
+            recent.finding_status = "pending"
+            recent.enriched_finding = None
+            session.flush()
+            _publish_raised(session, recent)
+            if notify:
+                _notify(recent)
+            return recent
+
+    alert = Alert(
+        device_id=device_id, kind=kind, severity=severity,
+        message=message[:250], detail=detail, fingerprint=fp[:250],
+        status="active", opened_at=utcnow(),
+    )
+    try:
+        # SAVEPOINT: on IntegrityError only this insert rolls back
+        with session.begin_nested():
+            session.add(alert)
+            session.flush()
+    except IntegrityError:
+        # Another writer won the race for this fingerprint — reuse theirs
+        session.expire_all()
         existing = (
             session.query(Alert)
             .filter(Alert.fingerprint == fp, Alert.status.in_(("active", "acknowledged")))
@@ -83,50 +166,12 @@ def raise_alert(
             existing.detail = detail or existing.detail
             existing.severity = severity
             return existing
+        raise
 
-        alert = Alert(
-            device_id=device_id, kind=kind, severity=severity,
-            message=message[:250], detail=detail, fingerprint=fp[:250],
-            status="active", opened_at=utcnow(),
-        )
-        try:
-            # SAVEPOINT: on IntegrityError only this insert rolls back
-            with session.begin_nested():
-                session.add(alert)
-                session.flush()
-        except IntegrityError:
-            # Another writer won the race for this fingerprint — reuse theirs
-            session.expire_all()
-            existing = (
-                session.query(Alert)
-                .filter(Alert.fingerprint == fp, Alert.status.in_(("active", "acknowledged")))
-                .first()
-            )
-            if existing:
-                existing.detail = detail or existing.detail
-                existing.severity = severity
-                return existing
-            raise
-
-        device_name = ""
-        if device_id:
-            dev = session.get(Device, device_id)
-            if dev:
-                device_name = dev.name
-        event_bus.publish("alert", {
-            "action": "raised",
-            "id": alert.id,
-            "device_id": device_id,
-            "device_name": device_name,
-            "kind": alert.kind,
-            "severity": alert.severity,
-            "message": alert.message,
-            "status": "active",
-            "opened_at": str(alert.opened_at),
-        })
-        if notify:
-            _notify(alert)
-        return alert
+    _publish_raised(session, alert)
+    if notify:
+        _notify(alert)
+    return alert
 
 
 def _record_precedent_case(session, alert) -> None:
@@ -142,36 +187,35 @@ def _record_precedent_case(session, alert) -> None:
 
 def clear_alert(session, fingerprint: str, detail: str = "") -> bool:
     fp = fingerprint[:250]
-    with _lock:
-        alert = (
-            session.query(Alert)
-            .filter(Alert.fingerprint == fp, Alert.status.in_(("active", "acknowledged")))
-            .first()
-        )
-        if not alert:
-            return False
-        alert.status = "cleared"
-        alert.cleared_at = utcnow()
-        if detail:
-            alert.detail = (alert.detail or "") + f" | cleared: {detail}"
-        _record_precedent_case(session, alert)
-        device_name = ""
-        if alert.device_id:
-            dev = session.get(Device, alert.device_id)
-            if dev:
-                device_name = dev.name
-        event_bus.publish("alert", {
-            "action": "cleared",
-            "id": alert.id,
-            "device_id": alert.device_id,
-            "device_name": device_name,
-            "kind": alert.kind,
-            "severity": alert.severity,
-            "message": alert.message,
-            "status": "cleared",
-            "opened_at": str(alert.opened_at),
-        })
-        return True
+    alert = (
+        session.query(Alert)
+        .filter(Alert.fingerprint == fp, Alert.status.in_(("active", "acknowledged")))
+        .first()
+    )
+    if not alert:
+        return False
+    alert.status = "cleared"
+    alert.cleared_at = utcnow()
+    if detail:
+        alert.detail = (alert.detail or "") + f" | cleared: {detail}"
+    _record_precedent_case(session, alert)
+    device_name = ""
+    if alert.device_id:
+        dev = session.get(Device, alert.device_id)
+        if dev:
+            device_name = dev.name
+    event_bus.publish("alert", {
+        "action": "cleared",
+        "id": alert.id,
+        "device_id": alert.device_id,
+        "device_name": device_name,
+        "kind": alert.kind,
+        "severity": alert.severity,
+        "message": alert.message,
+        "status": "cleared",
+        "opened_at": str(alert.opened_at),
+    })
+    return True
 
 
 def clear_alerts_for_device(session, device_id: int, kinds: list[str] | None = None) -> int:
