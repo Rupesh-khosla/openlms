@@ -853,6 +853,16 @@ def approve_job(request: Request, job_id: int):
 
 
 # --------------------------------------------------------------------------- #
+# design system reference
+# --------------------------------------------------------------------------- #
+
+@router.get("/design", response_class=HTMLResponse)
+def design_page(request: Request):
+    user = login_required(request)
+    return render(request, "design_system.html", {}, user)
+
+
+# --------------------------------------------------------------------------- #
 # admin
 # --------------------------------------------------------------------------- #
 

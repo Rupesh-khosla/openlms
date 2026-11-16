@@ -11,6 +11,7 @@
       document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
     } catch (e) { document.documentElement.setAttribute("data-theme", "dark"); }
   </script>
+  <link rel="stylesheet" href="/static/tokens.css?v={{ app_revision }}">
   <link rel="stylesheet" href="/static/openlms.css?v={{ app_revision }}">
   <script src="/static/vendor/htmx.min.js?v={{ app_revision }}"></script>
   {% if csrf_token %}

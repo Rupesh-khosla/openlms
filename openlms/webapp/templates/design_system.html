@@ -1,0 +1,731 @@
+{% extends "base.html" %}
+{% set nav = "admin" %}
+{% block title %}Design system — OpenLMS{% endblock %}
+{% block page_title %}Design system{% endblock %}
+{% block page_actions %}
+  <span class="badge badge-muted" id="ds-theme-now">dark</span>
+  <button class="btn" type="button" id="ds-theme-toggle">Preview light</button>
+  <a class="btn" href="/static/tokens.css" target="_blank" rel="noopener">tokens.css</a>
+  <a class="btn" href="/static/openlms.css" target="_blank" rel="noopener">openlms.css</a>
+{% endblock %}
+{% block content %}
+<style>
+  .ds-intro { display: grid; gap: var(--space-4); }
+  .ds-layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); }
+  .ds-layer {
+    background: var(--surface-sunken); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: var(--space-3);
+  }
+  .ds-layer b { display: block; font-size: var(--text-md); margin-bottom: var(--space-1); }
+  .ds-layer span { color: var(--text-muted); font-size: var(--text-sm); }
+  .ds-group { margin-top: var(--space-5); }
+  .ds-group:first-child { margin-top: 0; }
+  .ds-group h3 { margin: 0 0 var(--space-2); }
+  .ds-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--space-2); }
+  .ds-swatch {
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    overflow: hidden; background: var(--surface-panel);
+  }
+  .ds-chip { height: 52px; border-bottom: 1px solid var(--border); }
+  .ds-meta { padding: 6px 8px; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-muted); }
+  .ds-meta b { display: block; font-weight: var(--weight-semibold); color: var(--text-primary); overflow-wrap: anywhere; }
+  .ds-scale { display: grid; gap: 0; }
+  .ds-scale-row {
+    display: flex; align-items: baseline; gap: var(--space-4);
+    padding: var(--space-2) 0; border-bottom: 1px dashed var(--border);
+  }
+  .ds-scale-row:last-child { border-bottom: 0; }
+  .ds-scale-sample { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ds-scale-token { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); min-width: 108px; }
+  .ds-scale-value { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); min-width: 56px; text-align: right; }
+  .ds-bars { display: grid; gap: var(--space-2); }
+  .ds-bar-row { display: flex; align-items: center; gap: var(--space-3); }
+  .ds-bar-track { flex: 1; min-width: 0; background: var(--surface-sunken); border-radius: var(--radius-xs); }
+  .ds-bar { height: 12px; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--radius-xs); }
+  .ds-bar-row .ds-scale-token { min-width: 84px; }
+  .ds-radius-row { display: flex; gap: var(--space-4); flex-wrap: wrap; }
+  .ds-radius-item { text-align: center; }
+  .ds-radius-box {
+    width: 64px; height: 48px; background: var(--accent-soft);
+    border: 1px solid var(--accent); margin-bottom: var(--space-1);
+  }
+  .ds-radius-item span { display: block; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-muted); }
+  .ds-shadow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-5); padding: var(--space-2) 0; }
+  .ds-shadow-box {
+    height: 56px; background: var(--surface-panel); border: 1px solid var(--border);
+    border-radius: var(--radius-md); display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-muted);
+  }
+  .ds-demo-row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-4); }
+  .ds-form-demo { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
+  .ds-form-demo label { margin-bottom: 0; }
+  .ds-play { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-3); }
+  .ds-play label { margin: 0; font-size: var(--text-sm); }
+  .ds-play select { width: auto; min-width: 220px; margin-top: 0; }
+  .ds-play input[type="color"] { width: 42px; height: 32px; padding: 2px; margin-top: 0; cursor: pointer; }
+  .ds-play input[type="text"] { width: 130px; margin-top: 0; font-family: var(--font-mono); font-size: var(--text-sm); }
+  .ds-contrast { display: grid; gap: var(--space-3); }
+  .ds-pair { display: flex; gap: var(--space-2); align-items: end; flex-wrap: wrap; }
+  .ds-pair label { margin: 0; font-size: var(--text-sm); }
+  .ds-pair input[type="color"] { display: block; width: 46px; height: 32px; padding: 2px; margin-top: 2px; cursor: pointer; }
+  .ds-pair input[type="text"] { display: block; width: 118px; margin-top: 2px; font-family: var(--font-mono); font-size: var(--text-sm); }
+  .ds-result {
+    display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap;
+    background: var(--surface-sunken); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: var(--space-3);
+  }
+  .ds-result .ratio { font-size: var(--text-3xl); font-weight: var(--weight-bold); letter-spacing: var(--tracking-tight); }
+  .ds-preview-chip {
+    display: grid; place-items: center; min-width: 160px; height: 46px;
+    border-radius: var(--radius-md); border: 1px solid var(--border);
+    font-size: var(--text-base); font-weight: var(--weight-semibold);
+  }
+  .ds-pass { color: var(--ok-text); }
+  .ds-fail { color: var(--crit-text); }
+  .ds-note { color: var(--text-muted); font-size: var(--text-sm); }
+  .ds-inline-value { font-family: var(--font-mono); }
+</style>
+
+<section class="panel ds-intro">
+  <h2>One palette, three layers, zero drift</h2>
+  <p class="muted" style="margin:0">
+    Every colour, type size, space step, radius and shadow in OpenLMS resolves from
+    <span class="mono">tokens.css</span>. Pages and components never hard-code values, so a change
+    made once here reaches the NOC wall, the tables, the login card and every dialogs in between.
+  </p>
+  <div class="ds-layers">
+    <div class="ds-layer"><b>1 · Palette</b><span>Raw Apple values from apple.com CSS and the Human Interface Guidelines.</span></div>
+    <div class="ds-layer"><b>2 · Semantic roles</b><span>Surface, border, text, accent and status roles, re-declared for dark and light.</span></div>
+    <div class="ds-layer"><b>3 · Compatibility aliases</b><span>Legacy names such as <span class="mono">--bg</span> and <span class="mono">--accent</span> map onto the roles so old markup keeps working.</span></div>
+  </div>
+  <p class="ds-note" style="margin:0">
+    Guard rails: <span class="mono">tests/test_design_system.py</span> fails the build if a raw colour leaks into
+    <span class="mono">openlms.css</span>, a template or a page script, if token load order regresses, if an
+    AA text pair drops below 4.5:1, if a status graphic drops below 3:1, or if
+    <span class="mono">design/tokens.json</span> drifts from this file.
+  </p>
+</section>
+
+<section class="panel">
+  <h2>Palette &amp; semantic roles</h2>
+  <p class="ds-note" style="margin-top:-4px">Values are read live from the active theme. Use <b>Preview light</b> above to compare.</p>
+  <div id="ds-palette"></div>
+</section>
+
+<section class="panel">
+  <h2>Type scale</h2>
+  <div class="ds-scale" id="ds-type"></div>
+</section>
+
+<section class="panel">
+  <h2>Space scale</h2>
+  <div class="ds-bars" id="ds-space"></div>
+  <h3>Radius</h3>
+  <div class="ds-radius-row" id="ds-radius"></div>
+  <h3>Elevation</h3>
+  <div class="ds-shadow-grid" id="ds-shadow"></div>
+</section>
+
+<section class="panel">
+  <h2>Components</h2>
+  <h3>Buttons</h3>
+  <div class="ds-demo-row">
+    <button class="btn" type="button">Secondary</button>
+    <button class="btn btn-primary" type="button">Primary</button>
+    <button class="btn btn-danger" type="button">Danger</button>
+    <button class="btn btn-warning" type="button">Warning</button>
+    <button class="btn btn-ghost" type="button">Ghost</button>
+    <button class="btn btn-mini" type="button">Mini</button>
+  </div>
+  <h3>Badges &amp; severity</h3>
+  <div class="ds-demo-row">
+    <span class="badge badge-ok">Up</span>
+    <span class="badge badge-warning">Warning</span>
+    <span class="badge badge-critical">Critical</span>
+    <span class="badge badge-info">Info</span>
+    <span class="badge badge-muted">Unknown</span>
+    <span class="badge badge-virtual">Virtual</span>
+    <span class="badge badge-reserved">Reserved</span>
+    <span class="badge badge-stale">Stale</span>
+    <span class="sev-badge sev-crit">Crit</span>
+    <span class="sev-badge sev-warning">Warn</span>
+    <span class="sev-badge sev-info">Info</span>
+    <span class="sev-badge sev-debug">Debug</span>
+  </div>
+  <h3>Form controls</h3>
+  <form class="ds-form-demo" onsubmit="return false">
+    <label for="ds-demo-text">Hostname
+      <input id="ds-demo-text" type="text" placeholder="core-sw-01">
+    </label>
+    <label for="ds-demo-select">Platform
+      <select id="ds-demo-select">
+        <option>ios</option>
+        <option>nxos</option>
+        <option>asa</option>
+      </select>
+    </label>
+    <label for="ds-demo-area">Notes
+      <textarea id="ds-demo-area" rows="2" placeholder="Change window notes"></textarea>
+    </label>
+  </form>
+  <h3>Table rows, chips &amp; alerts</h3>
+  <div class="toolbar">
+    <button class="chip active" type="button">All</button>
+    <button class="chip" type="button">Online</button>
+    <button class="chip" type="button">Problems</button>
+    <span class="spacer"></span>
+    <input type="search" placeholder="Search devices" aria-label="Search devices demo">
+  </div>
+  <table>
+    <caption class="sr-only">Table styling sample</caption>
+    <thead><tr><th>Device</th><th>Address</th><th>Status</th><th>Version</th></tr></thead>
+    <tbody>
+      <tr><td>core-sw-01</td><td class="mono">10.10.0.2</td><td><span class="badge badge-ok">Up</span></td><td class="mono">15.2(7)E3</td></tr>
+      <tr class="row-warning"><td>edge-rtr-01</td><td class="mono">10.10.0.1</td><td><span class="badge badge-warning">Warning</span></td><td class="mono">17.9.4a</td></tr>
+      <tr class="row-critical"><td>acc-sw-02</td><td class="mono">10.10.0.12</td><td><span class="badge badge-critical">Down</span></td><td class="mono">15.2(7)E3</td></tr>
+      <tr class="row-faded"><td>dist-sw-01</td><td class="mono">10.30.0.99</td><td><span class="badge badge-muted">Cleared</span></td><td class="mono">16.12.5</td></tr>
+    </tbody>
+  </table>
+  <div style="margin-top:var(--space-4)">
+    <div class="alert-ok">Configuration backup completed for 12 devices.</div>
+    <div class="alert-error">Compliance rule failed on edge-rtr-01.</div>
+  </div>
+  <h3>Code &amp; diff</h3>
+  <pre class="code">interface GigabitEthernet1/0/1
+ description Uplink to core
+ switchport mode trunk</pre>
+  <pre class="diff"><span class="diff-hunk">@@ -2,2 +2,2 @@</span>
+<span class="diff-del">- speed 100</span>
+<span class="diff-add">+ speed 1000</span></pre>
+</section>
+
+<section class="panel">
+  <h2>Token playground</h2>
+  <p class="ds-note" style="margin-top:-4px">
+    Overrides apply live to this page only. Nothing is saved — copy the generated block into
+    <span class="mono">tokens.css</span> when a value is right.
+  </p>
+  <div class="ds-play">
+    <label for="ds-token">Token</label>
+    <select id="ds-token"></select>
+    <input type="color" id="ds-color" aria-label="Pick a new colour">
+    <input type="text" id="ds-value" spellcheck="false" aria-label="CSS colour value">
+    <button class="btn btn-primary" type="button" id="ds-apply">Apply</button>
+    <button class="btn" type="button" id="ds-copy">Copy CSS</button>
+    <button class="btn btn-danger" type="button" id="ds-reset">Reset all</button>
+  </div>
+  <p class="ds-note" role="status" aria-live="polite" id="ds-play-status">No overrides yet.</p>
+  <pre class="code" id="ds-css">/* no overrides yet */</pre>
+</section>
+
+<section class="panel">
+  <h2>Contrast checker</h2>
+  <p class="ds-note" style="margin-top:-4px">
+    WCAG 2.2 AA needs 4.5:1 for normal text, 3:1 for large text (18.66px bold or 24px) and UI graphics.
+  </p>
+  <div class="ds-contrast">
+    <div class="ds-pair">
+      <label for="ds-preset">Preset pair
+        <select id="ds-preset"></select>
+      </label>
+    </div>
+    <div class="ds-pair">
+      <label for="ds-fg-color">Foreground
+        <input type="color" id="ds-fg-color" aria-label="Foreground colour picker">
+      </label>
+      <label for="ds-fg">Foreground value
+        <input type="text" id="ds-fg" spellcheck="false">
+      </label>
+      <label for="ds-bg-color">Background
+        <input type="color" id="ds-bg-color" aria-label="Background colour picker">
+      </label>
+      <label for="ds-bg">Background value
+        <input type="text" id="ds-bg" spellcheck="false">
+      </label>
+    </div>
+    <div class="ds-result">
+      <span class="ds-preview-chip" id="ds-preview">Sample text</span>
+      <span class="ratio" id="ds-ratio">—</span>
+      <span id="ds-verdict" class="ds-note">Pick two colours.</span>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Files</h2>
+  <p style="margin:0" class="ds-note">
+    <span class="mono">openlms/webapp/static/tokens.css</span> is the source of truth ·
+    <span class="mono">design/tokens.json</span> is the machine-readable mirror ·
+    <span class="mono">design/apple-palette-research.md</span> records where the values came from ·
+    <span class="mono">design/README.md</span> explains how to add or change a token.
+  </p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var root = document.documentElement;
+
+  var GROUPS = [
+    { group: "Neutrals — apple.com extract", tokens: [
+      "--apple-white", "--apple-gray-0", "--apple-gray-25", "--apple-gray-50",
+      "--apple-gray-100", "--apple-gray-150", "--apple-gray-200", "--apple-gray-250",
+      "--apple-gray-300", "--apple-gray-400", "--apple-gray-500", "--apple-gray-600",
+      "--apple-gray-700", "--apple-gray-800", "--apple-gray-850", "--apple-gray-900",
+      "--apple-ink", "--apple-ink-deep", "--apple-black"
+    ]},
+    { group: "Brand blue", tokens: [
+      "--apple-blue", "--apple-blue-hover", "--apple-blue-bright",
+      "--apple-blue-link", "--apple-blue-soft"
+    ]},
+    { group: "HIG system accents", tokens: [
+      "--apple-red", "--apple-red-dark", "--apple-orange", "--apple-orange-dark",
+      "--apple-yellow", "--apple-yellow-dark", "--apple-green", "--apple-green-dark",
+      "--apple-mint", "--apple-mint-dark", "--apple-teal", "--apple-teal-dark",
+      "--apple-cyan", "--apple-cyan-dark", "--apple-indigo", "--apple-indigo-dark",
+      "--apple-purple", "--apple-purple-dark", "--apple-pink", "--apple-pink-dark",
+      "--apple-brown", "--apple-brown-dark", "--apple-gray"
+    ]},
+    { group: "AA-tuned text derivatives", tokens: [
+      "--apple-green-aa", "--apple-red-aa", "--apple-orange-aa", "--apple-teal-aa",
+      "--apple-gray-aa", "--apple-red-text-dark", "--apple-gray-text-dark"
+    ]},
+    { group: "Surfaces", tokens: [
+      "--surface-canvas", "--surface-sidebar", "--surface-panel", "--surface-raised",
+      "--surface-sunken", "--surface-input", "--surface-overlay", "--surface-tooltip"
+    ]},
+    { group: "Borders", tokens: ["--border-subtle", "--border-strong", "--border-inverse"] },
+    { group: "Text", tokens: [
+      "--text-primary", "--text-secondary", "--text-strong", "--text-tertiary",
+      "--text-on-accent"
+    ]},
+    { group: "Interaction", tokens: [
+      "--link", "--link-hover", "--accent", "--accent-hover",
+      "--accent-fill", "--accent-fill-hover"
+    ]},
+    { group: "Status", tokens: [
+      "--status-up", "--status-up-text", "--status-warn", "--status-warn-text",
+      "--status-down", "--status-down-text", "--status-info", "--status-info-text",
+      "--status-neutral", "--status-neutral-text"
+    ]},
+    { group: "Data visualisation", tokens: [
+      "--graph-node-up", "--graph-node-down", "--graph-node-unknown",
+      "--chart-cpu", "--chart-mem", "--device-router", "--device-firewall",
+      "--device-switch"
+    ]},
+    { group: "Compatibility aliases", tokens: [
+      "--bg", "--bg-panel", "--bg-panel-2", "--bg-sunken", "--border", "--text",
+      "--text-muted", "--ok", "--warn", "--crit", "--info", "--accent"
+    ]}
+  ];
+
+  var TYPE_SCALE = [
+    ["--text-5xl", "Monitoring, simplified."],
+    ["--text-4xl", "Monitoring, simplified."],
+    ["--text-3xl", "Monitoring, simplified."],
+    ["--text-2xl", "Monitoring, simplified."],
+    ["--text-xl", "Monitoring, simplified."],
+    ["--text-lg", "Monitoring, simplified."],
+    ["--text-base", "The quick brown fox jumps over the lazy dog."],
+    ["--text-md", "The quick brown fox jumps over the lazy dog."],
+    ["--text-sm", "The quick brown fox jumps over the lazy dog."],
+    ["--text-xs", "The quick brown fox jumps over the lazy dog."],
+    ["--text-2xs", "The quick brown fox jumps over the lazy dog."]
+  ];
+
+  var SPACE_SCALE = ["--space-1", "--space-2", "--space-3", "--space-4",
+                     "--space-5", "--space-6", "--space-7", "--space-8",
+                     "--space-9", "--space-10"];
+
+  var RADIUS_SCALE = ["--radius-xs", "--radius-sm", "--radius-md",
+                      "--radius-lg", "--radius-xl", "--radius-2xl"];
+
+  var SHADOW_SCALE = ["--shadow-xs", "--shadow-sm", "--shadow-md", "--shadow-lg"];
+
+  var PRESETS = [
+    ["--text-primary", "--surface-canvas", "Body text on canvas"],
+    ["--text-secondary", "--surface-panel", "Muted text on panel"],
+    ["--text-secondary", "--surface-raised", "Muted text on raised surface"],
+    ["--link", "--surface-canvas", "Link on canvas"],
+    ["--text-on-accent", "--accent-fill", "Button label on accent fill"],
+    ["--ok-text", "--surface-panel", "Up text on panel"],
+    ["--warn-text", "--surface-panel", "Warning text on panel"],
+    ["--crit-text", "--surface-panel", "Critical text on panel"],
+    ["--info-text", "--surface-panel", "Info text on panel"]
+  ];
+
+  var overrides = {};
+
+  function cssVar(name) {
+    return getComputedStyle(root).getPropertyValue(name).trim();
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function renderPalette() {
+    var host = document.getElementById("ds-palette");
+    if (!host) return;
+    host.textContent = "";
+    GROUPS.forEach(function (g) {
+      var section = el("div", "ds-group");
+      section.appendChild(el("h3", null, g.group));
+      var grid = el("div", "ds-swatches");
+      g.tokens.forEach(function (name) {
+        var card = el("div", "ds-swatch");
+        var chip = el("div", "ds-chip");
+        chip.style.background = "var(" + name + ")";
+        var meta = el("div", "ds-meta");
+        meta.appendChild(el("b", null, name));
+        meta.appendChild(el("span", null, cssVar(name) || "—"));
+        card.appendChild(chip);
+        card.appendChild(meta);
+        grid.appendChild(card);
+      });
+      section.appendChild(grid);
+      host.appendChild(section);
+    });
+  }
+
+  function renderScale(hostId, items, build) {
+    var host = document.getElementById(hostId);
+    if (!host) return;
+    host.textContent = "";
+    items.forEach(function (item) { host.appendChild(build(item)); });
+  }
+
+  function renderType() {
+    renderScale("ds-type", TYPE_SCALE, function (item) {
+      var row = el("div", "ds-scale-row");
+      var sample = el("span", "ds-scale-sample", item[1]);
+      sample.style.fontSize = "var(" + item[0] + ")";
+      row.appendChild(sample);
+      row.appendChild(el("span", "ds-scale-token", item[0]));
+      row.appendChild(el("span", "ds-scale-value", cssVar(item[0]) || "—"));
+      return row;
+    });
+  }
+
+  function renderSpace() {
+    renderScale("ds-space", SPACE_SCALE, function (token) {
+      var row = el("div", "ds-bar-row");
+      row.appendChild(el("span", "ds-scale-token", token));
+      var track = el("div", "ds-bar-track");
+      var bar = el("div", "ds-bar");
+      bar.style.width = "var(" + token + ")";
+      track.appendChild(bar);
+      row.appendChild(track);
+      row.appendChild(el("span", "ds-scale-value", cssVar(token) || "—"));
+      return row;
+    });
+  }
+
+  function renderRadius() {
+    renderScale("ds-radius", RADIUS_SCALE, function (token) {
+      var item = el("div", "ds-radius-item");
+      var box = el("div", "ds-radius-box");
+      box.style.borderRadius = "var(" + token + ")";
+      item.appendChild(box);
+      item.appendChild(el("span", null, token));
+      item.appendChild(el("span", null, cssVar(token) || "—"));
+      return item;
+    });
+  }
+
+  function renderShadow() {
+    renderScale("ds-shadow", SHADOW_SCALE, function (token) {
+      var box = el("div", "ds-shadow-box", token);
+      box.style.boxShadow = "var(" + token + ")";
+      return box;
+    });
+  }
+
+  function renderThemeLabel() {
+    var now = document.getElementById("ds-theme-now");
+    var btn = document.getElementById("ds-theme-toggle");
+    var theme = root.getAttribute("data-theme") === "light" ? "light" : "dark";
+    if (now) now.textContent = theme;
+    if (btn) btn.textContent = theme === "light" ? "Preview dark" : "Preview light";
+  }
+
+  function renderAll() {
+    renderPalette();
+    renderType();
+    renderSpace();
+    renderRadius();
+    renderShadow();
+    renderThemeLabel();
+  }
+
+  // ---- token playground ------------------------------------------------- //
+
+  var select = document.getElementById("ds-token");
+  var colorInput = document.getElementById("ds-color");
+  var textInput = document.getElementById("ds-value");
+  var cssOut = document.getElementById("ds-css");
+  var playStatus = document.getElementById("ds-play-status");
+
+  function fillPlaygroundSelect() {
+    if (!select) return;
+    GROUPS.forEach(function (g) {
+      var optgroup = document.createElement("optgroup");
+      optgroup.label = g.group;
+      g.tokens.forEach(function (name) {
+        if (name === "--brand-gradient") return;
+        var opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        optgroup.appendChild(opt);
+      });
+      select.appendChild(optgroup);
+    });
+  }
+
+  function toHex(value) {
+    var probe = document.createElement("span");
+    probe.style.color = value;
+    probe.style.display = "none";
+    document.body.appendChild(probe);
+    var rgb = getComputedStyle(probe).color;
+    document.body.removeChild(probe);
+    var m = String(rgb).match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+    if (!m) return "";
+    return "#" + [m[1], m[2], m[3]].map(function (v) {
+      var h = parseInt(v, 10).toString(16);
+      return h.length === 1 ? "0" + h : h;
+    }).join("");
+  }
+
+  function readTokenIntoInputs() {
+    if (!select) return;
+    var value = cssVar(select.value);
+    if (textInput) textInput.value = value;
+    var hex = toHex(value);
+    if (colorInput && hex) colorInput.value = hex;
+  }
+
+  function renderOverrides() {
+    var names = Object.keys(overrides);
+    if (!names.length) {
+      if (cssOut) cssOut.textContent = "/* no overrides yet */";
+      if (playStatus) playStatus.textContent = "No overrides yet.";
+      return;
+    }
+    var lines = [":root {"];
+    names.forEach(function (name) {
+      lines.push("  " + name + ": " + overrides[name] + ";");
+    });
+    lines.push("}");
+    if (cssOut) cssOut.textContent = lines.join("\n");
+    if (playStatus) playStatus.textContent = names.length + " token(s) overridden for this preview.";
+  }
+
+  if (select) {
+    fillPlaygroundSelect();
+    select.value = "--apple-blue";
+    readTokenIntoInputs();
+    select.addEventListener("change", readTokenIntoInputs);
+  }
+
+  if (colorInput) {
+    colorInput.addEventListener("input", function () {
+      if (textInput) textInput.value = colorInput.value;
+    });
+  }
+
+  var applyBtn = document.getElementById("ds-apply");
+  if (applyBtn) {
+    applyBtn.addEventListener("click", function () {
+      var name = select.value;
+      var value = (textInput.value || "").trim();
+      var valid = value && (window.CSS && CSS.supports ? CSS.supports("color", value) : true);
+      if (!valid) {
+        if (playStatus) {
+          playStatus.textContent = "Not a valid CSS colour: " + (value || "(empty)");
+        }
+        return;
+      }
+      root.style.setProperty(name, value);
+      overrides[name] = value;
+      renderOverrides();
+      renderAll();
+      var applied = toHex(value);
+      if (applied && colorInput) colorInput.value = applied;
+    });
+  }
+
+  var copyBtn = document.getElementById("ds-copy");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", function () {
+      var text = cssOut ? cssOut.textContent : "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          if (playStatus) playStatus.textContent = "CSS copied to the clipboard.";
+        }, function () {
+          if (playStatus) playStatus.textContent = "Clipboard blocked — select the block and copy manually.";
+        });
+      } else if (playStatus) {
+        playStatus.textContent = "Clipboard unavailable — select the block and copy manually.";
+      }
+    });
+  }
+
+  var resetBtn = document.getElementById("ds-reset");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      Object.keys(overrides).forEach(function (name) {
+        root.style.removeProperty(name);
+      });
+      overrides = {};
+      readTokenIntoInputs();
+      renderOverrides();
+      renderAll();
+    });
+  }
+
+  // ---- contrast checker -------------------------------------------------- //
+
+  var preset = document.getElementById("ds-preset");
+  var fgText = document.getElementById("ds-fg");
+  var bgText = document.getElementById("ds-bg");
+  var fgColor = document.getElementById("ds-fg-color");
+  var bgColor = document.getElementById("ds-bg-color");
+  var ratioOut = document.getElementById("ds-ratio");
+  var verdictOut = document.getElementById("ds-verdict");
+  var preview = document.getElementById("ds-preview");
+
+  function hexToRgb(hex) {
+    var h = String(hex).replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+    return [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16) / 255; });
+  }
+
+  function luminance(rgb) {
+    var lin = function (v) {
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  }
+
+  function contrast(a, b) {
+    var la = luminance(a), lb = luminance(b);
+    var hi = Math.max(la, lb), lo = Math.min(la, lb);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function updateContrast() {
+    if (!fgText || !bgText) return;
+    var fgHex = toHex(fgText.value);
+    var bgHex = toHex(bgText.value);
+    if (fgColor && fgHex) fgColor.value = fgHex;
+    if (bgColor && bgHex) bgColor.value = bgHex;
+    var fg = hexToRgb(fgHex);
+    var bg = hexToRgb(bgHex);
+    if (!fg || !bg) {
+      if (ratioOut) ratioOut.textContent = "—";
+      if (verdictOut) verdictOut.textContent = "Enter two CSS colours.";
+      return;
+    }
+    var r = contrast(fg, bg);
+    if (ratioOut) ratioOut.textContent = r.toFixed(2) + " : 1";
+    if (preview) {
+      preview.style.color = fgText.value;
+      preview.style.background = bgText.value;
+    }
+    if (verdictOut) {
+      verdictOut.className = "";
+      if (r >= 7) {
+        verdictOut.textContent = "AAA — normal text, large text and UI graphics.";
+        verdictOut.classList.add("ds-pass");
+      } else if (r >= 4.5) {
+        verdictOut.textContent = "AA — normal text, large text and UI graphics.";
+        verdictOut.classList.add("ds-pass");
+      } else if (r >= 3) {
+        verdictOut.textContent = "AA large only — 24px, 18.66px bold, or UI graphics. Not for body text.";
+        verdictOut.classList.add("ds-pass");
+      } else {
+        verdictOut.textContent = "Fails WCAG AA. Do not use this pair for text or meaningful graphics.";
+        verdictOut.classList.add("ds-fail");
+      }
+    }
+  }
+
+  var lastPreset = null;
+
+  function loadPreset() {
+    if (!preset) return;
+    var pair = PRESETS[Number(preset.value) || 0];
+    if (!pair) return;
+    var fg = cssVar(pair[0]);
+    var bg = cssVar(pair[1]);
+    if (fgText) fgText.value = fg;
+    if (bgText) bgText.value = bg;
+    lastPreset = { fg: fg, bg: bg };
+    updateContrast();
+  }
+
+  // Presets resolve through CSS variables, so re-resolve them when the theme
+  // flips. Custom values the user typed in are left alone.
+  function refreshPresetForTheme() {
+    if (!lastPreset || !fgText || !bgText) return;
+    if (fgText.value.trim() !== lastPreset.fg || bgText.value.trim() !== lastPreset.bg) return;
+    loadPreset();
+  }
+
+  if (preset) {
+    PRESETS.forEach(function (p, i) {
+      var opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = p[2] + "  (" + p[0] + " / " + p[1] + ")";
+      preset.appendChild(opt);
+    });
+    preset.addEventListener("change", loadPreset);
+    loadPreset();
+  }
+
+  [fgText, bgText].forEach(function (input) {
+    if (input) input.addEventListener("input", updateContrast);
+  });
+  [fgColor, bgColor].forEach(function (input) {
+    if (!input) return;
+    input.addEventListener("input", function () {
+      var target = input === fgColor ? fgText : bgText;
+      if (target) target.value = input.value;
+      updateContrast();
+    });
+  });
+
+  // ---- theme ------------------------------------------------------------- //
+
+  var themeBtn = document.getElementById("ds-theme-toggle");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var toggle = document.getElementById("theme-toggle");
+      if (toggle) {
+        toggle.click();
+      } else {
+        var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+        root.setAttribute("data-theme", next);
+        try { localStorage.setItem("lms_theme", next); } catch (e) {}
+        document.dispatchEvent(new CustomEvent("openlms:theme", { detail: { theme: next } }));
+        renderAll();
+      }
+    });
+  }
+
+  document.addEventListener("openlms:theme", function () {
+    renderAll();
+    refreshPresetForTheme();
+  });
+
+  renderAll();
+  renderOverrides();
+})();
+</script>
+{% endblock %}
