@@ -19,9 +19,11 @@ def bootstrap(with_demo: bool = True) -> None:
         with SessionLocal() as session:
             has_devices = session.query(Device).count() > 0
         if not has_devices:
-            result = seed_demo()
+            seed_demo()
+            with SessionLocal() as session:
+                seeded_devices = session.query(Device).count()
             logging.getLogger("openlms").info(
-                "demo data seeded: %d devices", len(result["devices_imported"])
+                "demo data seeded: %d devices", seeded_devices
             )
     # Tier classification (NULL roles only; manual overrides untouched).
     try:
