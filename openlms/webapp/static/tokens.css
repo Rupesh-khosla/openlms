@@ -183,7 +183,7 @@
   --surface-hover: rgba(255, 255, 255, 0.06);
   --surface-active: rgba(255, 255, 255, 0.10);
   --surface-selected: rgba(41, 151, 255, 0.16);
-  --surface-input: #101012;
+  --surface-input: var(--apple-gray-850);       /* #1c1c1e */
   --surface-scrim: rgba(0, 0, 0, 0.62);
   --surface-tooltip: rgba(39, 39, 41, 0.98);
 
@@ -210,6 +210,15 @@
   --selection-bg: rgba(41, 151, 255, 0.34);
   --accent-glow: rgba(41, 151, 255, 0.16);
 
+  /* Interaction chrome — Apple-neutral controls with a blue selection state. */
+  --nav-active-bg: var(--accent-soft);
+  --nav-active-ink: var(--accent);
+  --nav-hover-bg: var(--surface-hover);
+  --btn-secondary-bg: var(--apple-gray-700);
+  --btn-secondary-bg-hover: var(--apple-gray-600);
+  --btn-ghost-hover-bg: var(--surface-hover);
+  --panel-border: var(--border-subtle);
+
   /* Status — graphics use the vivid HIG accent, text uses the AA variant. */
   --status-up: var(--apple-green-dark);
   --status-up-text: var(--apple-green-dark);
@@ -226,6 +235,13 @@
   --status-neutral: var(--apple-gray);
   --status-neutral-text: var(--apple-gray-text-dark);
   --status-neutral-fill: var(--apple-gray-600);
+
+  /* Device tiles keep the true HIG fills; the glyph ink is chosen per fill
+     in dashboard.html so the icon stays AA in both themes. */
+  --tile-up-fill: var(--apple-green);
+  --tile-warn-fill: var(--apple-orange);
+  --tile-down-fill: var(--apple-red);
+  --tile-unknown-fill: var(--apple-gray);
 
   --tint-up-bg: rgba(48, 209, 88, 0.16);
   --tint-up-border: rgba(48, 209, 88, 0.40);
@@ -272,27 +288,27 @@
      4. COMPONENT TOKENS
      ====================================================================== */
 
-  --control-radius: var(--radius-md);
-  --control-height: 34px;
+  --control-radius: 10px;
+  --control-height: 36px;
   --control-height-sm: 26px;
   --control-height-lg: 44px;
-  --control-padding-y: 7px;
-  --control-padding-x: 10px;
+  --control-padding-y: 8px;
+  --control-padding-x: 12px;
 
   --btn-radius: var(--radius-pill);
   --btn-padding-y: 6px;
-  --btn-padding-x: 14px;
+  --btn-padding-x: 16px;
   --btn-font-size: var(--text-md);
   --btn-font-weight: var(--weight-medium);
 
-  --panel-radius: var(--radius-lg);
-  --panel-padding: var(--space-4) var(--space-5);
+  --panel-radius: var(--radius-xl);
+  --panel-padding: var(--space-5) var(--space-6);
   --panel-gap: var(--space-5);
-  --card-radius: var(--radius-lg);
+  --card-radius: var(--radius-xl);
   --card-padding: var(--space-4) var(--space-5);
 
-  --table-cell-y: 9px;
-  --table-cell-x: 12px;
+  --table-cell-y: 10px;
+  --table-cell-x: 14px;
   --table-font-size: var(--text-md);
   --table-head-font-size: var(--text-xs);
 
@@ -384,6 +400,14 @@ html[data-theme="light"] {
   --selection-bg: rgba(0, 113, 227, 0.22);
   --accent-glow: rgba(0, 113, 227, 0.10);
 
+  --nav-active-bg: var(--accent-soft);
+  --nav-active-ink: var(--accent);
+  --nav-hover-bg: rgba(0, 0, 0, 0.04);
+  --btn-secondary-bg: var(--apple-gray-100);
+  --btn-secondary-bg-hover: var(--apple-gray-150);
+  --btn-ghost-hover-bg: rgba(0, 0, 0, 0.05);
+  --panel-border: var(--apple-gray-150);
+
   --status-up: var(--apple-green-aa);
   --status-up-text: var(--apple-green-aa);
   --status-up-fill: #1b7f34;
@@ -399,6 +423,11 @@ html[data-theme="light"] {
   --status-neutral: var(--apple-gray-aa);
   --status-neutral-text: var(--apple-gray-aa);
   --status-neutral-fill: var(--apple-gray-600);
+
+  --tile-up-fill: var(--apple-green);
+  --tile-warn-fill: var(--apple-orange);
+  --tile-down-fill: var(--apple-red);
+  --tile-unknown-fill: var(--apple-gray);
 
   --tint-up-bg: rgba(52, 199, 89, 0.16);
   --tint-up-border: rgba(52, 199, 89, 0.38);
