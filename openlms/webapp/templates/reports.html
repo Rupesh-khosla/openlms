@@ -3,6 +3,7 @@
 {% block title %}Reports — OpenLMS{% endblock %}
 {% block page_title %}Reports{% endblock %}
 {% block page_actions %}
+  {% if current == 'compliance' %}<a class="btn" href="/compliance">Manage rules</a>{% endif %}
   <a class="btn" href="/api/reports/{{ current }}?format=csv">⬇ CSV</a>
   <a class="btn" href="/api/reports/{{ current }}?format=json" target="_blank">JSON</a>
 {% endblock %}
