@@ -2,6 +2,9 @@
 {% set nav = "devices" %}
 {% block title %}Devices — OpenLMS{% endblock %}
 {% block page_title %}Devices ({{ devices|length }}){% endblock %}
+{% block page_actions %}
+<a class="btn" href="/configs">Config history</a>
+{% endblock %}
 {% block content %}
 <style>
   th a { color: inherit; text-decoration: none; }
