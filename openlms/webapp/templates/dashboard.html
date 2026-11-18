@@ -17,8 +17,8 @@ html,body{overflow:hidden;height:100%}
 /* NOC board owns the full page — drop the generic h1 band, its own header is the title */
 .layout .content > header.page-head{display:none}
 .noc-board button{font:inherit;color:inherit;cursor:pointer}
-.noc-board #hd{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:3px 10px;position:relative;z-index:6;background:transparent}
-.noc-board #hd #clk{font-size:11px;color:var(--mut);white-space:nowrap}
+.noc-board #hd{flex:none;display:flex;align-items:center;gap:10px;padding:3px 10px;position:relative;z-index:6;background:transparent}
+.noc-board #hd #clk{font-size:11px;color:var(--mut);white-space:nowrap;margin-left:auto}
 .noc-board #hd #pl,.noc-board #hd #fs{background:var(--surface-raised);border:1px solid var(--ln);border-radius:var(--radius-xs);width:27px;height:23px;font-size:13px;line-height:1;padding:0}
 .noc-board #hd #pl:hover,.noc-board #hd #fs:hover{border-color:var(--accent);color:var(--accent)}
 .noc-board #gd{position:relative;flex:1;min-height:0;margin:3px 8px 8px}
@@ -62,11 +62,13 @@ html,body{overflow:hidden;height:100%}
 .noc-board .st .bar i{display:block;height:100%}
 .noc-board .st .bar i.up{background:var(--up)}
 .noc-board .st .bar i.un{background:var(--unk)}
-/* top down-strip: clickable jump to a down device */
-.noc-board #ds{flex:none;display:none;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 14px;background:color-mix(in srgb,var(--down) 16%,var(--bg));border-bottom:1px solid var(--down);font-size:11px}
+/* down-strip (merged into the #hd row): clickable jump to a down device.
+   One line only — long lists scroll horizontally so the clock and controls
+   stay pinned on the right instead of the strip growing the header. */
+.noc-board #ds{flex:1 1 auto;display:none;gap:8px;align-items:center;flex-wrap:nowrap;min-width:0;overflow-x:auto;overflow-y:hidden;font-size:11px;scrollbar-width:thin}
 .noc-board #ds.on{display:flex}
-.noc-board #ds .lbl{color:var(--down-tx);font-weight:600}
-.noc-board #ds button{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--down) 26%,transparent);color:var(--tx);border:1px solid var(--down);border-radius:12px;padding:3px 10px;font:inherit;font-size:10.5px}
+.noc-board #ds .lbl{color:var(--down-tx);font-weight:600;white-space:nowrap;flex:none}
+.noc-board #ds button{flex:none;display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--down) 26%,transparent);color:var(--tx);border:1px solid var(--down);border-radius:12px;padding:2px 9px;font:inherit;font-size:10.5px;white-space:nowrap}
 .noc-board #ds button:hover{background:color-mix(in srgb,var(--down) 40%,transparent)}
 .noc-board #tp{position:fixed;z-index:40;display:none;pointer-events:none;align-items:stretch;filter:drop-shadow(0 3px 8px var(--shadow-color))}
 .noc-board #tp .a{background:var(--surface-raised);border-radius:var(--radius-sm) 0 0 var(--radius-sm);padding:5px 9px}
@@ -135,8 +137,12 @@ html,body{overflow:hidden;height:100%}
 .noc-board .arow small{color:var(--mut);font-size:9px}
 @media (max-width:1024px){.noc-board .rings{gap:10px}}
 @media (max-width:900px){.noc-board #dl{width:100%}.noc-board #dt{width:100%}}
+/* the fixed hamburger (≤768) overlaps the header's left edge — keep the strip clear of it */
+@media (max-width:768px){
+  .noc-board #hd{padding-left:60px}
+}
 @media (max-width:600px){
-  .noc-board #hd{gap:8px;padding:3px 8px}
+  .noc-board #hd{gap:8px;padding:3px 8px 3px 60px}
   .noc-board #dt{min-width:0}
   .noc-board .kv{grid-template-columns:86px 1fr}
   .noc-board #dl,.noc-board #dt{width:100%;min-width:0}
@@ -158,11 +164,11 @@ html,body{overflow:hidden;height:100%}
 
 <div class="noc-board" id="noc">
   <div id="hd">
+    <div id="ds" role="status" aria-live="polite"></div>
     <span id="clk">--:--:--</span>
     <button id="fs" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
     <button id="pl" title="Reset widget layout" aria-label="Reset widget layout">⟳</button>
   </div>
-  <div id="ds" role="status" aria-live="polite"></div>
   <div id="gd"></div>
   <div id="ov"></div>
   <aside class="dr" id="dl" aria-label="Device list">
