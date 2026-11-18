@@ -56,7 +56,6 @@ html { scrollbar-color: var(--scroll-thumb) transparent; }
 /* max-width:none keeps the 18px rail icons at full size: the global
    `svg { max-width:100% }` was clamping them to the link's narrow content box. */
 .nav-ic { width: 18px; height: 18px; flex: 0 0 18px; max-width: none; display: none; }
-.rail-hint { display: none; }
 .who-avatar {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
@@ -546,15 +545,6 @@ main.content pre { max-width: 100%; overflow-x: auto; }
 
   .nav-ic { display: block; }
 
-  .rail-hint {
-    display: block; position: absolute; top: 74px; right: 2px;
-    width: 14px; text-align: center;
-    color: var(--text-muted); font-size: 15px; line-height: 1;
-    pointer-events: none; opacity: 1;
-    transition: opacity .2s ease;
-  }
-  .sidebar:hover .rail-hint, .sidebar:focus-within .rail-hint { opacity: 0; }
-
   .brand { justify-content: center; padding: 0 0 18px; }
   .sidebar .brand-name {
     white-space: nowrap; overflow: hidden;
@@ -562,7 +552,7 @@ main.content pre { max-width: 100%; overflow-x: auto; }
     transition: max-width .2s ease, opacity .15s ease, margin-left .2s ease;
   }
 
-  .sidebar nav a { justify-content: center; }
+  .sidebar nav a { justify-content: center; gap: 0; }
   .sidebar .nav-label, .sidebar .ctl-label, .sidebar .who-label {
     white-space: nowrap; overflow: hidden;
     max-width: 0; opacity: 0;
@@ -570,7 +560,7 @@ main.content pre { max-width: 100%; overflow-x: auto; }
   }
 
   .sidebar-footer { padding: 14px 8px 0; }
-  .account-btn { justify-content: center; padding: 6px; }
+  .account-btn { justify-content: center; gap: 0; padding: 6px; }
 
   /* expanded state (hover or keyboard focus) */
   .sidebar:hover .brand-name, .sidebar:focus-within .brand-name,
@@ -581,33 +571,35 @@ main.content pre { max-width: 100%; overflow-x: auto; }
   .sidebar:hover .brand, .sidebar:focus-within .brand {
     justify-content: flex-start; padding: 0 18px 18px;
   }
-  .sidebar:hover nav a, .sidebar:focus-within nav a { justify-content: flex-start; }
+  .sidebar:hover nav a, .sidebar:focus-within nav a { justify-content: flex-start; gap: 8px; }
   .sidebar:hover .sidebar-footer, .sidebar:focus-within .sidebar-footer { padding: 14px 18px 0; }
   .sidebar:hover .account-btn, .sidebar:focus-within .account-btn {
-    justify-content: flex-start; padding: 6px 8px;
+    justify-content: flex-start; gap: 10px; padding: 6px 8px;
   }
   .sidebar:hover .account-caret, .sidebar:focus-within .account-caret { display: block; }
   .sidebar:hover .who-avatar, .sidebar:focus-within .who-avatar { display: none; }
 }
 
 @media (min-width: 769px) and (prefers-reduced-motion: reduce) {
-  .sidebar, .brand-name, .nav-label, .who-label, .rail-hint { transition: none; }
+  .sidebar, .brand-name, .nav-label, .who-label { transition: none; }
 }
 
-/* --- account menu (dialog) --- */
+/* --- account menu (non-modal dialog anchored above the rail footer) --- */
 .account-dialog {
-  width: min(360px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  padding: 0; border: 1px solid var(--panel-border); border-radius: var(--radius-2xl);
+  position: fixed; left: 12px; bottom: 72px; right: auto; top: auto;
+  z-index: 60; margin: 0;
+  width: min(276px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 96px);
+  padding: 0; border: 1px solid var(--panel-border); border-radius: var(--radius-xl);
   background: var(--surface-overlay); color: var(--text);
   box-shadow: var(--shadow-lg); overflow: auto;
 }
-.account-dialog::backdrop { background: var(--surface-scrim); }
 .account-dialog[open] { animation: account-in var(--duration-base) var(--ease-out); }
 @keyframes account-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
 }
-.account-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-5); }
+.account-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); }
 .account-avatar {
   display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
@@ -652,7 +644,7 @@ main.content pre { max-width: 100%; overflow-x: auto; }
 }
 .account-toggle[aria-pressed="true"] .account-switch { background: var(--accent-fill); }
 .account-toggle[aria-pressed="true"] .account-switch::after { transform: translateX(16px); }
-.account-actions { padding: 0 var(--space-5) var(--space-5); }
+.account-actions { padding: 0 var(--space-4) var(--space-4); }
 .account-actions .btn { width: 100%; }
 
 /* ============================================================
@@ -676,7 +668,6 @@ img, svg { max-width: 100%; }
 @media (min-width: 769px) and (max-width: 1024px) and (pointer: coarse) {
   .sidebar { width: 212px; }
   .content { margin-left: 212px; }
-  .rail-hint { display: none; }
   .sidebar .brand { justify-content: flex-start; padding: 0 18px 18px; }
   .sidebar .brand-name,
   .sidebar .nav-label, .sidebar .ctl-label, .sidebar .who-label {
@@ -703,6 +694,11 @@ img, svg { max-width: 100%; }
   .toolbar input[type="search"], .toolbar input[type="text"], .toolbar select,
   .ipam-toolbar input[type="search"] { font-size: 16px; }
   .account-caret { display: block; }
+  .account-dialog {
+    left: 12px; right: 12px; bottom: 12px;
+    width: auto; max-width: none;
+    max-height: calc(100vh - 24px);
+  }
   .nav-toggle { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); }
 }
 

@@ -428,22 +428,57 @@
   }
   _syncThemeControl();
 
-  // ---- Account menu (dialog with settings + logout) ---- //
+  // ---- Account menu (non-modal dialog anchored above the rail footer) ---- //
   var _accountDialog = document.getElementById("account-dialog");
+  var _accountBtn = document.getElementById("account-btn");
+
+  function _positionAccountMenu() {
+    if (!_accountDialog) return;
+    var desktop = window.matchMedia("(min-width: 769px)").matches;
+    var r = _accountBtn ? _accountBtn.getBoundingClientRect() : null;
+    if (!desktop || !r) {
+      _accountDialog.style.left = "";
+      _accountDialog.style.bottom = "";
+      return;
+    }
+    var w = Math.min(276, window.innerWidth - 24);
+    var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    _accountDialog.style.left = left + "px";
+    _accountDialog.style.bottom = Math.max(8, window.innerHeight - r.top + 8) + "px";
+  }
+
   function _openAccountMenu() {
-    if (!_accountDialog || typeof _accountDialog.showModal !== "function") return;
+    if (!_accountDialog || _accountDialog.open) return;
     if (document.body.classList.contains("nav-open")) _setNav(false);
-    _accountDialog.showModal();
+    _positionAccountMenu();
+    if (typeof _accountDialog.show === "function") _accountDialog.show();
+    else _accountDialog.setAttribute("open", "");
+    if (_accountBtn) _accountBtn.setAttribute("aria-expanded", "true");
   }
-  function _closeAccountMenu() {
-    if (_accountDialog && _accountDialog.open) _accountDialog.close();
+
+  function _closeAccountMenu(returnFocus) {
+    if (!_accountDialog || !_accountDialog.open) return;
+    var hadFocus = _accountDialog.contains(document.activeElement);
+    _accountDialog.close();
+    if (_accountBtn) _accountBtn.setAttribute("aria-expanded", "false");
+    if (returnFocus && hadFocus && _accountBtn) _accountBtn.focus();
   }
-  if (_accountDialog) {
-    // Click on the backdrop (the dialog box itself, outside its children).
-    _accountDialog.addEventListener("click", function (e) {
-      if (e.target === _accountDialog) _accountDialog.close();
-    });
-  }
+
+  document.addEventListener("click", function (e) {
+    if (!_accountDialog || !_accountDialog.open) return;
+    if (e.target.closest && e.target.closest("#account-dialog, #account-btn")) return;
+    _closeAccountMenu(false);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !_accountDialog || !_accountDialog.open) return;
+    e.preventDefault();
+    _closeAccountMenu(true);
+  });
+
+  window.addEventListener("resize", function () {
+    if (_accountDialog && _accountDialog.open) _positionAccountMenu();
+  });
 
   document.addEventListener("openlms:refreshed", function () {
     _syncLiveControls();
@@ -469,11 +504,12 @@
 
     // Account menu: the avatar opens a dialog with settings + logout.
     if (el.closest("#account-btn")) {
-      _openAccountMenu();
+      if (_accountDialog && _accountDialog.open) _closeAccountMenu(true);
+      else _openAccountMenu();
       return;
     }
     if (el.closest("#account-close")) {
-      _closeAccountMenu();
+      _closeAccountMenu(true);
       return;
     }
 

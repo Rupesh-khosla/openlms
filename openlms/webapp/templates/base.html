@@ -35,7 +35,6 @@
   {% macro navicon(d) %}<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{ d|safe }}</svg>{% endmacro %}
   <div class="layout">
     <aside class="sidebar" id="app-sidebar">
-      <span class="rail-hint" aria-hidden="true">&#8250;</span>
       <div class="brand">
         <span class="brand-mark">LMS</span>
         <span class="brand-name">OpenLMS</span>
@@ -58,7 +57,7 @@
       </nav>
       <div class="sidebar-footer">
         {% if user %}
-        <button type="button" class="account-btn" id="account-btn" aria-haspopup="dialog" aria-controls="account-dialog" title="{{ user.username }} ({{ user.role }})">
+        <button type="button" class="account-btn" id="account-btn" aria-haspopup="dialog" aria-controls="account-dialog" aria-expanded="false" title="{{ user.username }} ({{ user.role }})">
           <span class="who-avatar" aria-hidden="true">{{ user.username[:1]|upper }}</span>
           <span class="who-label">{{ user.username }} ({{ user.role }})</span>
           <svg class="account-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>

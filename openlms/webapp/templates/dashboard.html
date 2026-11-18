@@ -34,11 +34,7 @@ html,body{overflow:hidden;height:100%}
 .noc-board .w{position:absolute;background:var(--pn);border:1px solid var(--ln);border-radius:var(--radius-lg);box-shadow:var(--shadow-panel);padding:8px 10px;overflow:hidden;container-type:size;cursor:move;transition:left .15s,top .15s,width .12s,height .12s}
 .noc-board .w.drag{transition:none;background:var(--surface-selected);z-index:5}
 .noc-board .ti{font-size:9.5px;font-weight:600;line-height:1.2;white-space:nowrap;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:baseline;gap:2px 12px}
-.noc-board .ti>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;padding-right:46px}
-.noc-board .tb{position:absolute;top:6px;right:8px;display:none;gap:6px;align-items:center}
-.noc-board .w:hover .tb{display:flex}
-.noc-board .bg{background:var(--tint-info-bg);color:var(--info-text);border-radius:var(--radius-xs);padding:0 5px;font-size:9px;font-weight:600}
-.noc-board .tb span{font-size:13px;line-height:1}
+.noc-board .ti>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .noc-board .rz{position:absolute;right:2px;bottom:2px;width:11px;height:11px;cursor:nwse-resize;opacity:0;background:linear-gradient(135deg,transparent 52%,var(--text-tertiary) 52% 64%,transparent 64% 76%,var(--text-tertiary) 76% 88%,transparent 88%)}
 .noc-board .w:hover .rz{opacity:1}
 .noc-board .rings{height:calc(100cqh - 20px);display:flex;justify-content:center;align-items:center;gap:24px}
@@ -364,7 +360,7 @@ html,body{overflow:hidden;height:100%}
     gd.innerHTML = L.map(function (w) {
       return '<section class="w" id="' + w.id + '"><div class="ti"><span>' + w.ti + (w.t === "Edge" && w.k === "a" ? '<span class="sb">edge-switch</span>' : "") + '</span>' +
         (w.k === "a" ? '<span class="tot"><b>–</b> | Total</span>' : "") + '</div>' +
-        '<div class="tb"><span class="bg" data-rb>2m</span><span>⋮</span></div><div class="bd"></div><i class="rz"></i></section>';
+        '<div class="bd"></div><i class="rz"></i></section>';
     }).join("");
     paint(); place();
   }
