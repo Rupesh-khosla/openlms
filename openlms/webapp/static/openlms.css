@@ -42,18 +42,30 @@ html { scrollbar-color: var(--scroll-thumb) transparent; }
 .sidebar nav a:hover { background: var(--nav-hover-bg); color: var(--text); }
 .sidebar nav a.active { background: var(--nav-active-bg); color: var(--nav-active-ink); font-weight: var(--weight-semibold); }
 .sidebar-footer { margin-top: auto; padding: 14px 18px 0; display: flex; flex-direction: column; gap: 8px; }
-.live-controls { display: flex; gap: 6px; }
-.live-controls .btn-mini { flex: 1; min-width: 0; }
+.account-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 6px 8px; border: 1px solid transparent; border-radius: var(--radius-md);
+  background: transparent; color: var(--text-muted);
+  font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium);
+  text-align: left; cursor: pointer; transition: var(--transition-colors);
+}
+.account-btn:hover { background: var(--nav-hover-bg); color: var(--text); }
+.account-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.account-caret { display: none; width: 14px; height: 14px; flex: 0 0 14px; margin-left: auto; color: var(--text-tertiary); }
 /* collapsible rail: shared bits (visible labels/icons on mobile; desktop rail hides them via media query) */
 /* max-width:none keeps the 18px rail icons at full size: the global
    `svg { max-width:100% }` was clamping them to the link's narrow content box. */
 .nav-ic { width: 18px; height: 18px; flex: 0 0 18px; max-width: none; display: none; }
 .rail-hint { display: none; }
-.who-avatar { display: none; }
+.who-avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+  background: var(--surface-raised); border: 1px solid var(--border);
+  color: var(--text); font-size: 11px; font-weight: var(--weight-bold);
+}
 /* U2: htmx request progress bar */
 #hx-progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: var(--accent-hover); opacity: 0; z-index: 100; pointer-events: none; transition: opacity .15s; }
 body.hx-busy #hx-progress { opacity: 1; width: 100%; transition: width 1.2s ease-out, opacity .15s; }
-.whoami { color: var(--text-muted); font-size: 12px; }
 
 /* --- content --- */
 .content { flex: 1; min-width: 0; padding: var(--space-6) var(--space-7) var(--space-10); max-width: 1400px; }
@@ -156,9 +168,8 @@ form.inline { display: inline; }
 form.inline input, form.inline select { display: inline-block; width: auto; }
 form.inline button { vertical-align: middle; }
 
-/* --- sidebar nav badge --- */
+/* --- sidebar nav layout --- */
 .sidebar nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sidebar nav a .badge { font-size: 10px; padding: 0 6px; min-width: 16px; text-align: center; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 
 /* --- shared toolbar / filter chips --- */
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
@@ -552,37 +563,18 @@ main.content pre { max-width: 100%; overflow-x: auto; }
   }
 
   .sidebar nav a { justify-content: center; }
-  .nav-label, .ctl-label, .who-label {
+  .sidebar .nav-label, .sidebar .ctl-label, .sidebar .who-label {
     white-space: nowrap; overflow: hidden;
     max-width: 0; opacity: 0;
     transition: max-width .22s ease, opacity .16s ease;
   }
 
-  .sidebar nav a .badge { margin-left: 0; }
-  .sidebar nav a .badge-muted { display: none; }
-  .sidebar nav a .badge:not(.badge-muted) {
-    font-size: 0; padding: 0; min-width: 0; width: 8px; height: 8px;
-    border-radius: 50%;
-  }
-
   .sidebar-footer { padding: 14px 8px 0; }
-  .live-controls { flex-direction: column; gap: 6px; }
-  .live-controls .btn-mini { flex: none; width: 100%; }
-  .sidebar .btn-mini, .sidebar-footer .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  }
-  .whoami { justify-content: center; }
-  .who-avatar {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
-    background: var(--bg-panel-2); border: 1px solid var(--border);
-    font-size: 11px; font-weight: 700; color: var(--text);
-  }
+  .account-btn { justify-content: center; padding: 6px; }
 
   /* expanded state (hover or keyboard focus) */
   .sidebar:hover .brand-name, .sidebar:focus-within .brand-name,
   .sidebar:hover .nav-label, .sidebar:focus-within .nav-label,
-  .sidebar:hover .ctl-label, .sidebar:focus-within .ctl-label,
   .sidebar:hover .who-label, .sidebar:focus-within .who-label {
     max-width: 150px; opacity: 1;
   }
@@ -590,25 +582,78 @@ main.content pre { max-width: 100%; overflow-x: auto; }
     justify-content: flex-start; padding: 0 18px 18px;
   }
   .sidebar:hover nav a, .sidebar:focus-within nav a { justify-content: flex-start; }
-  .sidebar:hover nav a .badge, .sidebar:focus-within nav a .badge {
-    margin-left: auto; font-size: 10px; padding: 0 6px; min-width: 16px;
-    width: auto; height: auto; border-radius: 999px;
-  }
-  .sidebar:hover nav a .badge-muted, .sidebar:focus-within nav a .badge-muted {
-    display: inline-block;
-  }
   .sidebar:hover .sidebar-footer, .sidebar:focus-within .sidebar-footer { padding: 14px 18px 0; }
-  .sidebar:hover .live-controls, .sidebar:focus-within .live-controls { flex-direction: row; }
-  .sidebar:hover .live-controls .btn-mini, .sidebar:focus-within .live-controls .btn-mini { flex: 1; width: auto; }
-  /* expanded: text-only footer controls (original look; icons would overflow 2-up row) */
-  .sidebar:hover .sidebar-footer .nav-ic, .sidebar:focus-within .sidebar-footer .nav-ic { display: none; }
-  .sidebar:hover .whoami, .sidebar:focus-within .whoami { justify-content: flex-start; }
+  .sidebar:hover .account-btn, .sidebar:focus-within .account-btn {
+    justify-content: flex-start; padding: 6px 8px;
+  }
+  .sidebar:hover .account-caret, .sidebar:focus-within .account-caret { display: block; }
   .sidebar:hover .who-avatar, .sidebar:focus-within .who-avatar { display: none; }
 }
 
 @media (min-width: 769px) and (prefers-reduced-motion: reduce) {
-  .sidebar, .brand-name, .nav-label, .ctl-label, .who-label, .rail-hint { transition: none; }
+  .sidebar, .brand-name, .nav-label, .who-label, .rail-hint { transition: none; }
 }
+
+/* --- account menu (dialog) --- */
+.account-dialog {
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0; border: 1px solid var(--panel-border); border-radius: var(--radius-2xl);
+  background: var(--surface-overlay); color: var(--text);
+  box-shadow: var(--shadow-lg); overflow: auto;
+}
+.account-dialog::backdrop { background: var(--surface-scrim); }
+.account-dialog[open] { animation: account-in var(--duration-base) var(--ease-out); }
+@keyframes account-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+.account-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-5); }
+.account-avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+  background: var(--accent-soft); color: var(--accent);
+  font-size: var(--text-md); font-weight: var(--weight-bold);
+}
+.account-id { flex: 1; min-width: 0; }
+.account-id h2 {
+  margin: 0; font-size: var(--text-lg); font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-snug);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.account-id p { margin: 2px 0 0; color: var(--text-muted); font-size: var(--text-sm); text-transform: capitalize; }
+.account-close { flex-shrink: 0; padding: 6px; }
+.account-close .account-ic { margin: 0; }
+.account-settings { padding: 0 var(--space-3) var(--space-2); }
+.account-section {
+  margin: var(--space-1) var(--space-2); color: var(--text-tertiary);
+  font-size: var(--text-xs); font-weight: var(--weight-semibold);
+  text-transform: uppercase; letter-spacing: var(--tracking-caps);
+}
+.account-toggle {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%;
+  padding: 10px var(--space-2); border: 0; border-radius: var(--radius-md);
+  background: transparent; color: var(--text);
+  font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer;
+  transition: var(--transition-colors);
+}
+.account-toggle:hover { background: var(--surface-hover); }
+.account-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.account-ic { width: 18px; height: 18px; flex: 0 0 18px; color: var(--text-secondary); }
+.account-toggle .ctl-label { flex: 1; }
+.account-switch {
+  position: relative; width: 36px; height: 20px; flex: 0 0 36px;
+  border-radius: var(--radius-pill); background: var(--text-tertiary);
+  transition: background-color var(--duration-base) var(--ease-standard);
+}
+.account-switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--text-on-accent);
+  transition: transform var(--duration-base) var(--ease-standard);
+}
+.account-toggle[aria-pressed="true"] .account-switch { background: var(--accent-fill); }
+.account-toggle[aria-pressed="true"] .account-switch::after { transform: translateX(16px); }
+.account-actions { padding: 0 var(--space-5) var(--space-5); }
+.account-actions .btn { width: 100%; }
 
 /* ============================================================
    ADAPTIVE LAYER — watch (≤400) / phone (≤480) / phablet (≤768)
@@ -638,16 +683,8 @@ img, svg { max-width: 100%; }
     max-width: 150px; opacity: 1;
   }
   .sidebar nav a { justify-content: flex-start; }
-  .sidebar nav a .badge-muted { display: inline-block; }
-  .sidebar nav a .badge:not(.badge-muted) {
-    margin-left: auto; font-size: 10px; padding: 0 6px; min-width: 16px;
-    width: auto; height: auto; border-radius: 999px;
-  }
   .sidebar .sidebar-footer { padding: 14px 18px 0; }
-  .sidebar .live-controls { flex-direction: row; }
-  .sidebar .live-controls .btn-mini { flex: 1; width: auto; }
-  .sidebar .sidebar-footer .nav-ic { display: none; }
-  .sidebar .whoami { justify-content: flex-start; }
+  .sidebar .account-btn { justify-content: flex-start; padding: 6px 8px; }
   .sidebar .who-avatar { display: none; }
 }
 
@@ -659,11 +696,13 @@ img, svg { max-width: 100%; }
   .chevron-btn { min-width: 44px; min-height: 44px; }
   .sidebar nav a { padding: 11px 10px; }
   .sidebar-footer .btn { min-height: 40px; }
+  .account-btn, .account-toggle { min-height: 44px; }
 }
 @media (max-width: 768px) {
   form input, form select, form textarea,
   .toolbar input[type="search"], .toolbar input[type="text"], .toolbar select,
   .ipam-toolbar input[type="search"] { font-size: 16px; }
+  .account-caret { display: block; }
   .nav-toggle { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); }
 }
 

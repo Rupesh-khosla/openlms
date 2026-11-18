@@ -76,7 +76,7 @@
   // is expanded (labels are visible); restore them in the collapsed state.
   // Delegated on document so it survives htmx sidebar outerHTML swaps.
   (function () {
-    var SEL = "#app-sidebar nav a, #app-sidebar .sidebar-footer a, #app-sidebar .whoami";
+    var SEL = "#app-sidebar nav a, #app-sidebar .account-btn";
     function setTips(show) {
       document.querySelectorAll(SEL).forEach(function (el) {
         if (show) {
@@ -422,10 +422,28 @@
     var cur = _currentTheme();
     var lab = tt.querySelector(".ctl-label");
     if (lab) lab.textContent = "Theme: " + cur;
+    tt.setAttribute("aria-pressed", cur === "light" ? "true" : "false");
     tt.title = cur === "dark" ? "Switch to light theme" : "Switch to dark theme";
     tt.setAttribute("aria-label", tt.title);
   }
   _syncThemeControl();
+
+  // ---- Account menu (dialog with settings + logout) ---- //
+  var _accountDialog = document.getElementById("account-dialog");
+  function _openAccountMenu() {
+    if (!_accountDialog || typeof _accountDialog.showModal !== "function") return;
+    if (document.body.classList.contains("nav-open")) _setNav(false);
+    _accountDialog.showModal();
+  }
+  function _closeAccountMenu() {
+    if (_accountDialog && _accountDialog.open) _accountDialog.close();
+  }
+  if (_accountDialog) {
+    // Click on the backdrop (the dialog box itself, outside its children).
+    _accountDialog.addEventListener("click", function (e) {
+      if (e.target === _accountDialog) _accountDialog.close();
+    });
+  }
 
   document.addEventListener("openlms:refreshed", function () {
     _syncLiveControls();
@@ -449,7 +467,17 @@
     var el = e.target;
     if (!el || !el.closest) return;
 
-    // Live/sound controls (sidebar)
+    // Account menu: the avatar opens a dialog with settings + logout.
+    if (el.closest("#account-btn")) {
+      _openAccountMenu();
+      return;
+    }
+    if (el.closest("#account-close")) {
+      _closeAccountMenu();
+      return;
+    }
+
+    // Live/sound controls (account dialog)
     if (el.closest("#live-toggle")) {
       _livePaused = !_livePaused;
       try { localStorage.setItem("lms_live_paused", _livePaused ? "1" : "0"); } catch (err) {}

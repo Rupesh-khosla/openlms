@@ -47,7 +47,7 @@
         <a href="/topology" title="Topology &amp; STP" class="{{ 'active' if nav == 'topology' }}">{{ navicon('<circle cx="17.5" cy="5.5" r="2.5"/><circle cx="6.5" cy="12" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/><path d="m15.5 7-7 3.6"/><path d="m8.5 13.6 7 3.4"/>') }}<span class="nav-label">Topology &amp; STP</span></a>
         <a href="/tracking" title="User Tracking" class="{{ 'active' if nav == 'tracking' }}">{{ navicon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><path d="M16.2 5.4a3.2 3.2 0 0 1 0 5.2"/><path d="M17.5 14a5.5 5.5 0 0 1 3 4.9"/>') }}<span class="nav-label">User Tracking</span></a>
         <a href="/ipam" title="IPAM" class="{{ 'active' if nav == 'ipam' }}">{{ navicon('<rect x="9" y="3.5" width="6" height="5" rx="1"/><rect x="3" y="15.5" width="6" height="5" rx="1"/><rect x="15" y="15.5" width="6" height="5" rx="1"/><path d="M12 8.5v3.5"/><path d="M6 15.5V12h12v3.5"/>') }}<span class="nav-label">IPAM</span></a>
-        <a href="/alerts" title="Alerts" class="{{ 'active' if nav == 'alerts' }}">{{ navicon('<path d="M18.5 9.5a6.5 6.5 0 1 0-13 0c0 6.5-2.5 7.5-2.5 7.5h18s-2.5-1-2.5-7.5"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>') }}<span class="nav-label">Alerts</span>{% if active_nav_count %}<span class="badge badge-warning" data-alert-count>{{ active_nav_count }}</span>{% else %}<span class="badge badge-muted" data-alert-count>0</span>{% endif %}</a>
+        <a href="/alerts" title="Alerts" class="{{ 'active' if nav == 'alerts' }}">{{ navicon('<path d="M18.5 9.5a6.5 6.5 0 1 0-13 0c0 6.5-2.5 7.5-2.5 7.5h18s-2.5-1-2.5-7.5"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>') }}<span class="nav-label">Alerts</span></a>
         <a href="/syslog" title="Syslog" class="{{ 'active' if nav == 'syslog' }}">{{ navicon('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="m7.5 9.5 3 2.5-3 2.5"/><path d="M13 14.5h3.5"/>') }}<span class="nav-label">Syslog</span></a>
         <a href="/compliance" title="Compliance" class="{{ 'active' if nav == 'compliance' }}">{{ navicon('<path d="M12 3.5 18.5 6v5c0 4.2-2.8 7.4-6.5 9.5-3.7-2.1-6.5-5.3-6.5-9.5V6z"/><path d="m9.2 12 2 2 3.6-3.8"/>') }}<span class="nav-label">Compliance</span></a>
         <a href="/reports" title="Reports" class="{{ 'active' if nav == 'reports' }}">{{ navicon('<path d="M5 20.5v-7"/><path d="M12 20.5v-13"/><path d="M19 20.5v-9"/><path d="M3.5 20.5h17"/>') }}<span class="nav-label">Reports</span></a>
@@ -58,13 +58,11 @@
       </nav>
       <div class="sidebar-footer">
         {% if user %}
-        <div class="live-controls" role="group" aria-label="Live update settings">
-          <button type="button" class="btn btn-ghost btn-mini" id="live-toggle" aria-pressed="true" title="Pause live updates"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span class="ctl-label">Live: on</span></button>
-          <button type="button" class="btn btn-ghost btn-mini" id="sound-toggle" aria-pressed="true" title="Mute alert sound"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11.5 5.5 7.5 9H4v6h3.5l4 3.5z"/><path d="M15.5 9.5a4 4 0 0 1 0 5"/><path d="M17.8 7.2a7 7 0 0 1 0 9.6"/></svg><span class="ctl-label">Sound: on</span></button>
-        </div>
-        <button type="button" class="btn btn-ghost btn-mini btn-block" id="theme-toggle" title="Switch to light theme"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="ctl-label">Theme: dark</span></button>
-        <span class="whoami" title="{{ user.username }} ({{ user.role }})"><span class="who-avatar" aria-hidden="true">{{ user.username[:1]|upper }}</span><span class="who-label">{{ user.username }} ({{ user.role }})</span></span>
-          <a href="/logout" class="btn btn-ghost" title="Log out"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.5v7"/><path d="M6.8 6.8a7.5 7.5 0 1 0 10.4 0"/></svg><span class="ctl-label">Log out</span></a>
+        <button type="button" class="account-btn" id="account-btn" aria-haspopup="dialog" aria-controls="account-dialog" title="{{ user.username }} ({{ user.role }})">
+          <span class="who-avatar" aria-hidden="true">{{ user.username[:1]|upper }}</span>
+          <span class="who-label">{{ user.username }} ({{ user.role }})</span>
+          <svg class="account-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
         {% endif %}
       </div>
     </aside>
@@ -76,6 +74,44 @@
       {% block content %}{% endblock %}
     </main>
   </div>
+  {% if user %}
+  <dialog class="account-dialog" id="account-dialog" aria-labelledby="account-title">
+    <div class="account-head">
+      <span class="account-avatar" aria-hidden="true">{{ user.username[:1]|upper }}</span>
+      <div class="account-id">
+        <h2 id="account-title">{{ user.username }}</h2>
+        <p>{{ user.role }}</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-mini account-close" id="account-close" aria-label="Close account menu">
+        <svg class="account-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="account-settings" role="group" aria-labelledby="account-settings-label">
+      <p class="account-section" id="account-settings-label">Settings</p>
+      <button type="button" class="account-toggle" id="live-toggle" aria-pressed="true" title="Pause live updates">
+        <svg class="account-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg>
+        <span class="ctl-label">Live: on</span>
+        <span class="account-switch" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="account-toggle" id="sound-toggle" aria-pressed="true" title="Mute alert sound">
+        <svg class="account-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11.5 5.5 7.5 9H4v6h3.5l4 3.5z"/><path d="M15.5 9.5a4 4 0 0 1 0 5"/><path d="M17.8 7.2a7 7 0 0 1 0 9.6"/></svg>
+        <span class="ctl-label">Sound: on</span>
+        <span class="account-switch" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="account-toggle" id="theme-toggle" aria-pressed="false" title="Switch to light theme">
+        <svg class="account-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <span class="ctl-label">Theme: dark</span>
+        <span class="account-switch" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div class="account-actions">
+      <a href="/logout" class="btn btn-danger btn-block">
+        <svg class="account-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.5v7"/><path d="M6.8 6.8a7.5 7.5 0 1 0 10.4 0"/></svg>
+        <span>Log out</span>
+      </a>
+    </div>
+  </dialog>
+  {% endif %}
   <script src="/static/openlms.js?v={{ app_revision }}"></script>
   {% block scripts %}{% endblock %}
 </body>
