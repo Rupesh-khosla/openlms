@@ -43,15 +43,16 @@ html { scrollbar-color: var(--scroll-thumb) transparent; }
 .sidebar nav a.active { background: var(--nav-active-bg); color: var(--nav-active-ink); font-weight: var(--weight-semibold); }
 .sidebar-footer { margin-top: auto; padding: 14px 18px 0; display: flex; flex-direction: column; gap: 8px; }
 .account-btn {
+  position: relative;
   display: flex; align-items: center; gap: 10px; width: 100%;
   padding: 6px 8px; border: 1px solid transparent; border-radius: var(--radius-md);
   background: transparent; color: var(--text-muted);
   font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium);
-  text-align: left; cursor: pointer; transition: var(--transition-colors);
+  text-align: center; cursor: pointer; transition: var(--transition-colors);
 }
 .account-btn:hover { background: var(--nav-hover-bg); color: var(--text); }
 .account-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.account-caret { display: none; width: 14px; height: 14px; flex: 0 0 14px; margin-left: auto; color: var(--text-tertiary); }
+.account-caret { display: none; position: absolute; right: 8px; width: 14px; height: 14px; color: var(--text-tertiary); }
 /* collapsible rail: shared bits (visible labels/icons on mobile; desktop rail hides them via media query) */
 /* max-width:none keeps the 18px rail icons at full size: the global
    `svg { max-width:100% }` was clamping them to the link's narrow content box. */
@@ -574,7 +575,7 @@ main.content pre { max-width: 100%; overflow-x: auto; }
   .sidebar:hover nav a, .sidebar:focus-within nav a { justify-content: flex-start; gap: 8px; }
   .sidebar:hover .sidebar-footer, .sidebar:focus-within .sidebar-footer { padding: 14px 18px 0; }
   .sidebar:hover .account-btn, .sidebar:focus-within .account-btn {
-    justify-content: flex-start; gap: 10px; padding: 6px 8px;
+    justify-content: center; padding: 6px 8px;
   }
   .sidebar:hover .account-caret, .sidebar:focus-within .account-caret { display: block; }
   .sidebar:hover .who-avatar, .sidebar:focus-within .who-avatar { display: none; }
@@ -693,7 +694,7 @@ img, svg { max-width: 100%; }
   }
   .sidebar nav a { justify-content: flex-start; }
   .sidebar .sidebar-footer { padding: 14px 18px 0; }
-  .sidebar .account-btn { justify-content: flex-start; padding: 6px 8px; }
+  .sidebar .account-btn { justify-content: center; padding: 6px 8px; }
   .sidebar .who-avatar { display: none; }
 }
 
@@ -711,6 +712,7 @@ img, svg { max-width: 100%; }
   form input, form select, form textarea,
   .toolbar input[type="search"], .toolbar input[type="text"], .toolbar select,
   .ipam-toolbar input[type="search"] { font-size: 16px; }
+  .account-btn { justify-content: center; }
   .account-caret { display: block; }
   .account-dialog {
     left: 12px; right: 12px; bottom: 12px;

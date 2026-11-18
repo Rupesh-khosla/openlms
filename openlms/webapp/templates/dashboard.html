@@ -17,16 +17,7 @@ html,body{overflow:hidden;height:100%}
 /* NOC board owns the full page — drop the generic h1 band, its own header is the title */
 .layout .content > header.page-head{display:none}
 .noc-board button{font:inherit;color:inherit;cursor:pointer}
-.noc-board #hd{flex:none;display:flex;align-items:center;gap:16px;padding:7px 14px;border-bottom:1px solid var(--ln);position:sticky;top:0;z-index:6;background:var(--bg)}
-.noc-board #hd h1,.noc-board #hd h2{margin:0;font-size:12.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--tx);white-space:nowrap}
-.noc-board #hd .kc{display:flex;gap:16px;font-size:11px;color:var(--mut);align-items:center;flex-wrap:wrap}
-.noc-board #hd .kc b{font-size:14px;font-weight:600;color:var(--tx);margin-right:4px}
-.noc-board #hd .kc .ku b{color:var(--up-text)}
-.noc-board #hd .kc .kd b{color:var(--down-tx)}
-.noc-board #hd .kc .kn b{color:var(--unk-text)}
-.noc-board #hd .kc .ka{color:var(--amber)}
-.noc-board #hd .kc .ka b{color:var(--amber)}
-.noc-board #hd .sp{flex:1}
+.noc-board #hd{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:3px 10px;position:relative;z-index:6;background:transparent}
 .noc-board #hd #clk{font-size:11px;color:var(--mut);white-space:nowrap}
 .noc-board #hd #pl,.noc-board #hd #fs{background:var(--surface-raised);border:1px solid var(--ln);border-radius:var(--radius-xs);width:27px;height:23px;font-size:13px;line-height:1;padding:0}
 .noc-board #hd #pl:hover,.noc-board #hd #fs:hover{border-color:var(--accent);color:var(--accent)}
@@ -77,13 +68,6 @@ html,body{overflow:hidden;height:100%}
 .noc-board #ds .lbl{color:var(--down-tx);font-weight:600}
 .noc-board #ds button{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--down) 26%,transparent);color:var(--tx);border:1px solid var(--down);border-radius:12px;padding:3px 10px;font:inherit;font-size:10.5px}
 .noc-board #ds button:hover{background:color-mix(in srgb,var(--down) 40%,transparent)}
-/* filter chips row (header) */
-.noc-board #hd .flt{display:flex;gap:5px;align-items:center}
-.noc-board #hd .flt button{background:var(--surface-raised);border:1px solid var(--ln);border-radius:var(--radius-pill);padding:3px 10px;font-size:10px;color:var(--mut)}
-.noc-board #hd .flt button.on{background:color-mix(in srgb,var(--cy) 26%,transparent);color:var(--tx);border-color:var(--cy)}
-/* live refreshed dot */
-.noc-board #hd #rf .ld{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin-right:5px;vertical-align:middle;animation:ld-pulse 2s ease-in-out infinite}
-@keyframes ld-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .noc-board #tp{position:fixed;z-index:40;display:none;pointer-events:none;align-items:stretch;filter:drop-shadow(0 3px 8px var(--shadow-color))}
 .noc-board #tp .a{background:var(--surface-raised);border-radius:var(--radius-sm) 0 0 var(--radius-sm);padding:5px 9px}
 .noc-board #tp b{display:block;font-size:12px;color:var(--text-primary)}
@@ -152,9 +136,7 @@ html,body{overflow:hidden;height:100%}
 @media (max-width:1024px){.noc-board .rings{gap:10px}}
 @media (max-width:900px){.noc-board #dl{width:100%}.noc-board #dt{width:100%}}
 @media (max-width:600px){
-  .noc-board #hd{flex-wrap:wrap;gap:6px 10px;padding:6px 10px}
-  .noc-board #hd .sp{display:none}
-  .noc-board #hd .kc{order:5;width:100%;gap:10px}
+  .noc-board #hd{gap:8px;padding:3px 8px}
   .noc-board #dt{min-width:0}
   .noc-board .kv{grid-template-columns:86px 1fr}
   .noc-board #dl,.noc-board #dt{width:100%;min-width:0}
@@ -170,32 +152,12 @@ html,body{overflow:hidden;height:100%}
   .noc-board .sc{height:auto;max-height:44vh}
   .noc-board .hx{width:72px}
 }
-/* fixed hamburger (≤768) overlaps the NOC header's left edge — shift header content clear of it */
-@media (max-width:768px){
-  .noc-board #hd{padding-left:62px}
-}
 /* Theme switching is handled entirely by the semantic tokens in tokens.css —
    the board's local variables above resolve to the active theme. */
 </style>
 
 <div class="noc-board" id="noc">
   <div id="hd">
-    <h2>NOC status</h2>
-    <div class="kc">
-      <span><b id="kt">–</b>devices</span>
-      <span class="ku"><b id="ku">–</b>up</span>
-      <span class="kd"><b id="kd">–</b>down</span>
-      <span class="kn"><b id="kn">–</b>unknown</span>
-      <span class="ka">⚠ <b id="ka">–</b> active alerts</span>
-    </div>
-    <div class="sp"></div>
-    <div class="flt" id="flt" role="group" aria-label="Filter devices">
-      <button class="on" data-f="all">All</button>
-      <button data-f="down">Down</button>
-      <button data-f="unknown">Unknown</button>
-      <button data-f="problems">Problems only</button>
-    </div>
-    <span id="rf" title="Last refreshed"><span class="ld"></span><span id="rfv">–</span></span>
     <span id="clk">--:--:--</span>
     <button id="fs" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
     <button id="pl" title="Reset widget layout" aria-label="Reset widget layout">⟳</button>
@@ -255,14 +217,7 @@ html,body{overflow:hidden;height:100%}
   } catch (e) { DATA = { devices: [], tiers: {}, totals: {} }; }
   D = DATA.devices || [];
 
-  // ---- header KPIs + live clock ---- //
-  function kpi() {
-    var u = 0, dn = 0, un = 0;
-    D.forEach(function (d) { if (d.status === "up") u++; else if (d.status === "down") dn++; else un++; });
-    var set = function (id, v) { var el = $("#" + id); if (el) el.textContent = v; };
-    set("kt", D.length); set("ku", u); set("kd", dn); set("kn", un);
-    set("ka", DATA.active_alerts != null ? DATA.active_alerts : 0);
-  }
+  // ---- live clock ---- //
   function tick() {
     var el = $("#clk"); if (!el) return;
     var n = new Date(), p = function (v) { return String(v).padStart(2, "0"); };
@@ -381,8 +336,6 @@ html,body{overflow:hidden;height:100%}
     });
     paintDownStrip();
     sync();
-    kpi();
-    var rfv = $("#rfv"); if (rfv) rfv.textContent = hh(Date.now());
   }
   var hit = function (a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; };
   function fix(m) {
@@ -517,16 +470,7 @@ html,body{overflow:hidden;height:100%}
   };
   $("#e2").onclick = function () { window.print(); };
 
-  // ---- filter chips + down-strip jump (delegated; re-bound safely via teardown) ---- //
-  function setFilter(f) {
-    FLT = f;
-    document.querySelectorAll("#flt button").forEach(function (b) { b.classList.toggle("on", b.dataset.f === f); });
-    paint();
-  }
-  bind($("#flt"), "click", function (e) {
-    var b = e.target.closest("[data-f]"); if (!b) return;
-    setFilter(b.dataset.f);
-  });
+  // ---- down-strip jump (delegated; re-bound safely via teardown) ---- //
   bind(downStrip, "click", function (e) {
     var b = e.target.closest("[data-jump]"); if (!b) return;
     openDt(+b.dataset.jump);
