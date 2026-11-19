@@ -252,15 +252,22 @@ html,body{overflow:hidden;height:100%}
     ["Distribution", "Distribution-switch_count", "Distribution_Switch_Availability_Status"],
     ["Edge", "Edge-switch_count", "Edge_Switch_Availability_Status"]
   ];
+  // Default arrangement: the four count readouts sit across the top as one
+  // band; the availability grids stack full-width below. The count row order
+  // matches the wall's left-to-right narrative (Router, Core, Edge,
+  // Distribution) while the availability bands follow tier order.
+  var COUNT_SLOT = { Router: 0, Core: 1, Edge: 2, Distribution: 3 };
   var L = [];
   TI.forEach(function (row, i) {
-    var t = row[0], y = i * 4, h = i === 3 ? 5 : 4;
-    L.push({ id: "c" + i, t: t, k: "c", x: 0, y: y, w: 4, h: i === 3 ? 5 : 4, ti: row[1] });
-    L.push({ id: "a" + i, t: t, k: "a", x: 4, y: y, w: 8, h: h, ti: row[2] });
+    var t = row[0], slot = COUNT_SLOT[t], h = i === TI.length - 1 ? 5 : 3;
+    L.push({ id: "c" + i, t: t, k: "c", x: slot * 3, y: 0, w: 3, h: 3, ti: row[1] });
+    L.push({ id: "a" + i, t: t, k: "a", x: 0, y: 3 + i * 3, w: 12, h: h, ti: row[2] });
   });
 
   // ---- widget layout persistence ---- //
-  var LKEY = "noc.layout.v1";
+  // Bumped from v1: saved drag-arrangements from the two-column layout would
+  // otherwise pin users to the old arrangement instead of the new default.
+  var LKEY = "noc.layout.v2";
   function loadLayout() {
     try {
       var saved = JSON.parse(localStorage.getItem(LKEY) || "null");
