@@ -19,11 +19,10 @@ git clone https://github.com/yourorg/openlms.git
 cd openlms
 
 # Install dependencies
-pip install poetry
-poetry install --no-interaction
+pip install -r requirements.txt
 
 # Run the server
-poetry run python -m openlms.run --no-demo
+python -m openlms.run --no-demo
 
 # Access the UI at http://localhost:8000
 # Default login: admin / admin123

@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from typing import Any
 
-from ..db import Alert, Device, Interface, SessionLocal, StpInstance
+from ..db import Alert, ConfigVersion, Device, Interface, SessionLocal, StpInstance
 from .evidence import EvidenceBundle, collect_evidence
 from .models import Conclusion, Event, Finding, ROOT_CAUSE_DEVICE_DOWN, ROOT_CAUSE_INDETERMINATE, ROOT_CAUSE_PRIORITY_CHANGE, ROOT_CAUSE_UPLINK_DOWN
 from .llm import get_llm_client

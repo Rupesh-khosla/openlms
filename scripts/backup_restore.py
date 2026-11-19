@@ -231,6 +231,8 @@ def restore_cmd(args):
             print(f"Restoring backup from {manifest.get('created_at', 'unknown')}")
         
         # Restore database
+        from openlms import config
+
         db_file = backup_dir / manifest.get('database', 'openlms_backup.sql')
         if config.DATABASE_URL.startswith('postgresql'):
             restore_postgres(db_file, config.DATABASE_URL)

@@ -13,49 +13,28 @@ cd openlms
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 
-# Install Poetry
-pip install poetry
-
-# Install dependencies
-poetry install --with dev,test --no-interaction
+# Install runtime + development dependencies
+pip install -r requirements-dev.txt
 
 # Initialize database
-poetry run python -m openlms.db.init_db
+python -m openlms.db.init_db
 
 # Run tests
-poetry run pytest tests/ -v
+pytest tests/ -v
 
 # Start server
-poetry run python -m openlms.run --no-demo
+python -m openlms.run --no-demo
 ```
 
 ## Code Style
 
-### Formatting
+### Linting
 ```bash
-# Format with Black
-poetry run black .
-
-# Sort imports
-poetry run isort .
-
 # Lint with Ruff
-poetry run ruff check .
-```
+ruff check .
 
-### Type Hints
-```bash
-# Type check
-poetry run mypy openlms/
-```
-
-### Pre-commit Hooks
-```bash
-# Install hooks
-pre-commit install
-
-# Run manually
-pre-commit run --all-files
+# Auto-fix safe issues
+ruff check --fix .
 ```
 
 ## Project Structure
@@ -166,7 +145,7 @@ except ConnectionError as e:
 ### Running Tests
 ```bash
 # All tests
-poetry run pytest
+pytest
 
 # Specific file
 pytest tests/test_webapp.py -v
@@ -279,8 +258,7 @@ Closes #123
 ## Release Process
 
 ```bash
-# 1. Update version
-poetry version patch|minor|major
+# 1. Update the version in pyproject.toml
 
 # 2. Update CHANGELOG.md
 

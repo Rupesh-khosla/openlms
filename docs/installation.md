@@ -39,17 +39,14 @@ docker-compose up -d
 git clone https://github.com/yourorg/openlms.git
 cd openlms
 
-# Install Poetry
-pip install poetry
-
 # Install dependencies
-poetry install --no-interaction
+pip install -r requirements.txt
 
 # Initialize database
-poetry run python -m openlms.db.init_db
+python -m openlms.db.init_db
 
 # Run server
-poetry run python -m openlms.run --no-demo
+python -m openlms.run --no-demo
 ```
 
 ### Option 3: Docker Development
@@ -95,7 +92,7 @@ OPENLMS_DB_POOL_TIMEOUT=30
 ### 1. Change Default Password
 ```bash
 # Via CLI
-poetry run python -c "
+python -c "
 from openlms.db import init_db, SessionLocal, User
 from openlms.security import hash_password
 init_db()

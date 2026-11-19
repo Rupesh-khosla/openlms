@@ -11,10 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
-COPY pyproject.toml poetry.lock* ./
-RUN pip install --no-cache-dir poetry && \
-    poetry config virtualenvs.create false && \
-    poetry install --only=main --no-interaction
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Stage 2: Runtime
 FROM python:3.13-slim AS runtime
@@ -42,7 +40,6 @@ COPY --chown=openlms:openlms openlms/ /app/openlms/
 COPY --chown=openlms:openlms alembic/ /app/alembic/
 COPY --chown=openlms:openlms alembic.ini /app/alembic.ini
 COPY --chown=openlms:openlms scripts/docker-entrypoint.sh /app/docker-entrypoint.sh
-COPY --chown=openlms:openlms pyproject.toml poetry.lock* ./
 RUN chmod +x /app/docker-entrypoint.sh
 
 # Create data directories
