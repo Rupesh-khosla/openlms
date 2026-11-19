@@ -121,10 +121,10 @@ def test_api_post_with_csrf_header_succeeds(csrf_client):
 
 
 # --------------------------------------------------------------------------- #
-# absolute session lifetime
+# session idle lifetime
 # --------------------------------------------------------------------------- #
 
-def test_session_expires_after_absolute_ttl():
+def test_session_expires_after_idle_ttl():
     from openlms.webapp.session_guard import session_is_valid
 
     expired = {"user": "admin", "login_at": time.time() - config.SESSION_TTL_SECONDS - 60}
@@ -143,6 +143,40 @@ def test_session_without_login_at_is_grandfathered():
     session = {"user": "admin"}
     assert session_is_valid(_session_request(session)) is True
     assert LOGIN_AT_KEY in session
+
+
+def test_session_default_is_measured_in_days():
+    # A working session must survive a long weekend without a re-login.
+    assert config.SESSION_TTL_SECONDS >= 3 * 24 * 3600
+
+
+def test_session_deadline_slides_while_in_use(monkeypatch):
+    from openlms.webapp.session_guard import LOGIN_AT_KEY, session_is_valid
+
+    monkeypatch.setattr(config, "SESSION_TTL_SECONDS", 7 * 24 * 3600)
+    monkeypatch.setattr(config, "SESSION_REFRESH_SECONDS", 3600)
+
+    now = time.time()
+    nearly_stale = {"user": "admin", LOGIN_AT_KEY: now - (7 * 24 * 3600) + 300}
+    assert session_is_valid(_session_request(nearly_stale)) is True
+    # The deadline moved forward, so the same session is valid again later.
+    assert nearly_stale[LOGIN_AT_KEY] > now - 10
+
+    recently_touched = {"user": "admin", LOGIN_AT_KEY: now - 60}
+    assert session_is_valid(_session_request(recently_touched)) is True
+    assert recently_touched[LOGIN_AT_KEY] == pytest.approx(now - 60)
+
+
+def test_session_sliding_refresh_can_be_disabled(monkeypatch):
+    from openlms.webapp.session_guard import LOGIN_AT_KEY, session_is_valid
+
+    monkeypatch.setattr(config, "SESSION_TTL_SECONDS", 7 * 24 * 3600)
+    monkeypatch.setattr(config, "SESSION_REFRESH_SECONDS", 0)
+
+    stale_time = time.time() - 2 * 24 * 3600
+    session = {"user": "admin", LOGIN_AT_KEY: stale_time}
+    assert session_is_valid(_session_request(session)) is True
+    assert session[LOGIN_AT_KEY] == pytest.approx(stale_time)
 
 
 # --------------------------------------------------------------------------- #

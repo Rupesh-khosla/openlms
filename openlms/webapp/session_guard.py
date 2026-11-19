@@ -21,10 +21,13 @@ def mark_login(request: Request) -> None:
 
 
 def session_is_valid(request: Request) -> bool:
-    """True when the session is anonymous or still inside its absolute TTL.
+    """True when the session is anonymous or still inside its idle window.
 
-    Sessions created before the absolute-expiry feature shipped have no
-    ``login_at``; they are grandfathered once and start the clock now.
+    The window is ``SESSION_TTL_SECONDS``. Active requests renew the stored
+    login time (at most once per ``SESSION_REFRESH_SECONDS``) so a session in
+    daily use does not expire mid-task, while an abandoned one still ages out.
+    Sessions created before this feature shipped have no ``login_at``; they are
+    grandfathered once and start the clock now.
     """
     if not request.session.get("user"):
         return True
@@ -37,4 +40,10 @@ def session_is_valid(request: Request) -> bool:
         login_at = float(raw)
     except (TypeError, ValueError):
         return False
-    return (now - login_at) <= config.SESSION_TTL_SECONDS
+    age = now - login_at
+    if age > config.SESSION_TTL_SECONDS:
+        return False
+    refresh = config.SESSION_REFRESH_SECONDS
+    if refresh > 0 and age >= refresh:
+        request.session[LOGIN_AT_KEY] = now
+    return True

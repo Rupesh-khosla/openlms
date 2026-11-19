@@ -21,7 +21,14 @@ PORT = int(os.getenv("OPENLMS_PORT", "8000"))
 # --- Security ---
 SECRET_KEY = os.getenv("OPENLMS_SECRET_KEY", "")  # set in app startup if empty
 SESSION_COOKIE = "openlms_session"
-SESSION_TTL_SECONDS = int(os.getenv("OPENLMS_SESSION_TTL", str(12 * 3600)))
+# How long a session may sit idle before it expires. Active use pushes the
+# deadline out (see SESSION_REFRESH_SECONDS), so this is effectively a
+# "signed out after N days of inactivity" window rather than a hard cap from
+# the moment of login. Default: 7 days.
+SESSION_TTL_SECONDS = int(os.getenv("OPENLMS_SESSION_TTL", str(7 * 24 * 3600)))
+# While a session is in active use, renew its deadline at most this often.
+# Set to 0 to enforce a strict fixed lifetime from login instead.
+SESSION_REFRESH_SECONDS = int(os.getenv("OPENLMS_SESSION_REFRESH", str(3600)))
 # Session cookies are HTTP-only by default. Enable OPENLMS_COOKIE_SECURE=1 when
 # the app is served over HTTPS (it must be set behind a TLS terminator too).
 COOKIE_SECURE = os.getenv("OPENLMS_COOKIE_SECURE", "0").lower() in ("1", "true", "yes", "on")

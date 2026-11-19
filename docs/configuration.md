@@ -85,7 +85,8 @@ postgresql://user:pass@host:5432/dbname?sslmode=require
 | `OPENLMS_SECRET_KEY` | Session/JWT secret | Auto-generated |
 | `OPENLMS_ADMIN_PASSWORD` | Admin password | `admin123` |
 | `OPENLMS_ADMIN_EMAIL` | Admin email | `admin@localhost` |
-| `OPENLMS_SESSION_TTL` | Session TTL (seconds) | `43200` (12h) |
+| `OPENLMS_SESSION_TTL` | Idle session lifetime (seconds) | `604800` (7 days) |
+| `OPENLMS_SESSION_REFRESH` | Renew an in-use session at most this often (seconds); `0` enforces a fixed lifetime from login | `3600` (1h) |
 
 ## Feature Flags
 
