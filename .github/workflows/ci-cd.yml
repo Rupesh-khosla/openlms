@@ -37,13 +37,15 @@ jobs:
         run: ruff check --select E9,F63,F7,F82 .
 
       - name: Full style report (advisory)
-        continue-on-error: true
-        run: ruff check . --output-format concise
+        run: ruff check . --output-format concise --exit-zero
 
   test:
     name: Unit & Integration Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Optional: set CODECOV_TOKEN in repository secrets to publish coverage.
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -76,7 +78,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload to Codecov (advisory)
-        if: always()
+        if: always() && env.CODECOV_TOKEN != ''
         continue-on-error: true
         uses: codecov/codecov-action@v4
         with:
@@ -108,7 +110,7 @@ jobs:
       # down. Flip continue-on-error to false once the reports are clean.
       - name: Bandit (static analysis)
         continue-on-error: true
-        run: bandit -r openlms/ -f json -o bandit-report.json
+        run: bandit -r openlms/ -f json -o bandit-report.json --exit-zero
 
       - name: Dependency audit (pip-audit)
         continue-on-error: true
