@@ -28,38 +28,36 @@ html,body{overflow:hidden;height:100%}
 .noc-board .ti>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .noc-board .rz{position:absolute;right:2px;bottom:2px;width:11px;height:11px;cursor:nwse-resize;opacity:0;background:linear-gradient(135deg,transparent 52%,var(--text-tertiary) 52% 64%,transparent 64% 76%,var(--text-tertiary) 76% 88%,transparent 88%)}
 .noc-board .w:hover .rz{opacity:1}
-/* tier stat tile: the healthy count is the hero, exceptions sit beside it,
-   and a hairline bar carries the up/down/unknown proportion */
-.noc-board .st{height:calc(100cqh - 20px);display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto;align-items:center;column-gap:clamp(10px,4cqw,22px);row-gap:clamp(4px,1.6cqh,9px);width:100%}
-.noc-board .hero{display:flex;align-items:center;gap:clamp(7px,2.6cqh,14px);min-width:0;margin:0;padding:0;background:none;border:0;border-radius:var(--radius-sm);color:var(--up);text-align:left}
-.noc-board .hero .bdg{flex:none;display:grid;place-items:center;width:clamp(36px,30cqh,64px);aspect-ratio:1;border-radius:28%;border:2px solid transparent;background:transparent;color:var(--mut);transition:transform .16s ease}
-.noc-board .hero:hover .bdg{transform:translateY(-1px) scale(1.05)}
-.noc-board .hero .bdg svg{width:54%;height:54%;fill:currentColor}
-.noc-board .hero .fig{display:flex;flex-direction:column;gap:3px;min-width:0}
-.noc-board .hero .fig b{font-size:clamp(34px,min(50cqh,18cqw),88px);font-weight:600;line-height:.92;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
-.noc-board .hero .fig .lb{font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;line-height:1.1;color:var(--mut)}
-.noc-board .hero .fig .sub{font-size:9.5px;font-weight:500;letter-spacing:.01em;line-height:1.1;color:var(--mut);white-space:nowrap}
-/* an empty tier leads with a muted zero instead of a pretend green light */
-.noc-board .hero.z{color:var(--mut)}
-.noc-board .hero.z .bdg{border-color:currentColor}
-.noc-board .side{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:clamp(6px,2.6cqh,12px);min-width:0}
-.noc-board .mini{display:inline-flex;align-items:center;gap:6px;margin:0;padding:2px 0;background:none;border:0;border-radius:var(--radius-pill);color:var(--down-tx);font:inherit;line-height:1}
-.noc-board .mini .ar{display:flex;line-height:0}
-.noc-board .mini .ar svg{width:clamp(12px,9cqh,18px);height:auto;fill:currentColor}
-.noc-board .mini b{font-size:clamp(16px,min(18cqh,6cqw),28px);font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.noc-board .mini .lb{font-size:9px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);white-space:nowrap}
-.noc-board .mini.unknown{color:var(--unk-text)}
-.noc-board .mini.z{color:var(--mut)}
-/* only a real outage earns colour, a tint and motion */
-.noc-board .mini.hot{padding:2px 8px 2px 6px;background:color-mix(in srgb,var(--down) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--down) 40%,transparent)}
-.noc-board .mini.hot .ar{animation:ar-bob 2.2s ease-in-out infinite}
-@keyframes ar-bob{0%,100%{transform:translateY(-1px)}50%{transform:translateY(2px)}}
-@media (prefers-reduced-motion:reduce){.noc-board .mini.hot .ar{animation:none}}
-.noc-board .st .bar{grid-column:1/-1;display:flex;width:100%;height:4px;border-radius:999px;overflow:hidden;background:var(--trk)}
-.noc-board .st .bar i{display:block;height:100%;min-width:3px}
-.noc-board .st .bar i.up{background:var(--up)}
-.noc-board .st .bar i.dn{background:var(--down)}
-.noc-board .st .bar i.un{background:var(--unk)}
+/* tier stat tile — a stack of filled status discs (up/down/unknown) with a
+   count beside each, and one large proportional ring with the tier total in
+   the core. Shape carries the status, colour only reinforces it. */
+.noc-board .st{height:calc(100cqh - 20px);display:flex;align-items:center;justify-content:space-evenly;gap:clamp(10px,3.5cqw,26px);width:100%}
+.noc-board .rows{display:flex;flex-direction:column;gap:clamp(6px,3cqh,13px);min-width:0}
+.noc-board .s{display:flex;align-items:center;gap:clamp(8px,2.4cqh,12px);margin:0;padding:0;background:none;border:0;border-radius:var(--radius-pill);text-align:left;color:var(--up)}
+.noc-board .s .disc{flex:none;display:grid;place-items:center;width:clamp(34px,max(27cqh,10cqw),56px);aspect-ratio:1;border-radius:50%;background:var(--surface-raised);color:var(--mut);box-shadow:0 2px 5px var(--shadow-color);transition:transform .16s ease}
+.noc-board .s:hover .disc{transform:translateY(-1px) scale(1.05)}
+.noc-board .s .disc svg{width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.noc-board .s .cnt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.noc-board .s .n{font-size:clamp(17px,min(21cqh,7.5cqw),31px);font-weight:700;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.noc-board .s .lb{font-size:8.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;line-height:1.15;color:var(--mut);white-space:nowrap}
+.noc-board .s.down{color:var(--down-tx)}
+.noc-board .s.unknown{color:var(--unk-text)}
+/* a zero gets a ghost disc so real signals keep the colour */
+.noc-board .s.z{color:var(--mut)}
+.noc-board .s.z .disc{background:transparent;border:1.5px solid currentColor;box-shadow:none}
+/* only a real outage earns a sonar pulse — decorative, so it stops reduced */
+.noc-board .s.hot .disc{box-shadow:0 0 0 3px color-mix(in srgb,var(--down) 40%,transparent),0 2px 9px color-mix(in srgb,var(--down) 55%,transparent)}
+.noc-board .s.hot .disc{animation:disc-ping 2s ease-out infinite}
+@keyframes disc-ping{0%,100%{box-shadow:0 0 0 3px color-mix(in srgb,var(--down) 42%,transparent),0 2px 9px color-mix(in srgb,var(--down) 55%,transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--down) 14%,transparent),0 2px 11px color-mix(in srgb,var(--down) 65%,transparent)}}
+@media (prefers-reduced-motion:reduce){.noc-board .s.hot .disc{animation:none}}
+/* proportional ring: one arc per non-zero status against a muted track */
+.noc-board .rb{position:relative;flex:none;width:clamp(84px,min(74cqh,48cqw),170px);aspect-ratio:1}
+.noc-board .rb svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.noc-board .rb circle{fill:none;stroke-width:11}
+.noc-board .rb .tk{stroke:var(--trk)}
+.noc-board .rb .core{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:2px;text-align:center}
+.noc-board .rb .core b{font-size:clamp(17px,min(21cqh,10cqw),38px);font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--tx)}
+.noc-board .rb .core span{font-size:8px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mut)}
 .noc-board .sc{height:calc(100cqh - 20px);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--mut) transparent;display:flex;flex-direction:column;justify-content:safe center}
 .noc-board .sb{font-size:9px;font-weight:500;color:var(--mut);margin-left:6px}
 .noc-board .tot{grid-column:2;font-weight:600;font-size:10.5px;color:var(--mut);white-space:nowrap;justify-self:center}
@@ -166,10 +164,10 @@ html,body{overflow:hidden;height:100%}
   /* 12-col absolute grid is unreadable at phone widths — stack widgets instead */
   .noc-board #gd{position:static;flex:none;display:flex;flex-direction:column;gap:8px;padding:0 8px 8px;min-height:0}
   .noc-board .w{position:static!important;width:100%!important;height:auto!important;container-type:normal;min-height:0;flex:0 0 auto}
-  .noc-board .st{height:auto;padding:6px 0 8px;column-gap:14px}
-  .noc-board .hero .bdg{width:40px}
-  .noc-board .hero .fig b{font-size:34px}
-  .noc-board .mini b{font-size:18px}
+  .noc-board .st{height:auto;padding:6px 0 8px;column-gap:14px;justify-content:flex-start}
+  .noc-board .s .disc{width:34px}
+  .noc-board .s .n{font-size:19px}
+  .noc-board .rb{width:96px}
   .noc-board .sc{height:auto;max-height:44vh}
   .noc-board .hx{width:72px}
 }
@@ -213,10 +211,12 @@ html,body{overflow:hidden;height:100%}
   var col = { up: "", down: "", downTx: "", unknown: "" };
   var LB = { down: "Down", up: "Up", unknown: "Unknown" };
 
-  // Pick white or near-black ink for a status fill so icons/labels keep AA contrast
-  // in both themes. Accepts hex or functional notation because
+  // Pick white or near-black ink for a fill so glyphs keep contrast in both
+  // themes. minContrast defaults to AA text (4.5); pass 3 for decorative
+  // icons on discs. Accepts hex or functional notation because
   // getComputedStyle() may return either.
-  function inkFor(value) {
+  function inkFor(value, minContrast) {
+    var min = minContrast || 4.5;
     var rgb;
     var m = String(value || "").match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
     if (m) {
@@ -229,7 +229,7 @@ html,body{overflow:hidden;height:100%}
     }
     var lin = function (v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     var L = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
-    return (1.05 / (L + 0.05)) >= 4.5 ? "var(--text-on-accent)" : "var(--apple-ink-deep)";
+    return (1.05 / (L + 0.05)) >= min ? "var(--text-on-accent)" : "var(--apple-ink-deep)";
   }
 
   var DATA, D;
@@ -277,42 +277,45 @@ html,body{overflow:hidden;height:100%}
     } catch (e) { /* storage unavailable */ }
   }
 
-  // Status arrows. Shape carries the meaning, colour only reinforces it, so
-  // the tiles still read for colour-blind operators. Unknown stays a hollow
-  // ring — distinct from both triangles without relying on hue.
+  // Status arrows drawn as a heavy line stroke so the disc fill carries the
+  // colour and the shape carries the meaning — legible for colour-blind
+  // operators. Unknown stays a hollow circle.
   var ARROW = {
-    up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 19.4 11h-4.6v9.8H9.2V11H4.6Z"/></svg>',
-    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.8 4.6 13h4.6V3.2h5.6V13h4.6Z"/></svg>',
-    unknown: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="3"/></svg>'
+    up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>',
+    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12l7 7 7-7"/></svg>',
+    unknown: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.6"/></svg>'
   };
-  function stat(t, n, N) {
-    var fill = (col.fill && col.fill.up) || col.up;
-    var on = n > 0;
-    var av = N
-      ? (n === N ? "100%" : (Math.min(99.9, Math.round(n / N * 1000) / 10)).toFixed(1) + "%")
-      : "—";
-    return '<button class="hero up' + (on ? "" : " z") + '" data-t="' + t + '" data-s="up"' +
-      ' aria-label="Up ' + t + ': ' + n + ' of ' + N + ' — open list">' +
-      '<span class="bdg" aria-hidden="true"' + (on ? ' style="background:' + fill + ';color:' + inkFor(fill) + '"' : '') + '>' + ARROW.up + '</span>' +
-      '<span class="fig"><b>' + n + '</b><span class="lb">Up</span>' +
-      '<span class="sub">' + av + ' available</span></span></button>';
-  }
-  function mini(t, k, n, N) {
+  function stat(t, k, n, N) {
     var lab = LB[k];
-    return '<button class="mini ' + k + (n ? "" : " z") + (k === "down" && n ? " hot" : "") + '"' +
+    var fill = (col.fill && col.fill[k]) || col[k];
+    var on = n > 0;
+    return '<button class="s ' + k + (on ? "" : " z") + (k === "down" && on ? " hot" : "") + '"' +
       ' data-t="' + t + '" data-s="' + k + '"' +
       ' aria-label="' + lab + ' ' + t + ': ' + n + ' of ' + N + ' — open list">' +
-      '<span class="ar" aria-hidden="true">' + ARROW[k] + '</span><b>' + n + '</b>' +
-      '<span class="lb">' + lab + '</span></button>';
+      '<span class="disc" aria-hidden="true"' + (on ? ' style="background:' + fill + ';color:' + inkFor(fill, 3) + '"' : '') + '>' + ARROW[k] + '</span>' +
+      '<span class="cnt"><b class="n">' + n + '</b><span class="lb">' + lab + '</span></span></button>';
   }
-  // Hairline proportion bar. Segments are information, so they use the AA
-  // status tokens and never rely on motion or hue alone (counts sit above).
-  function bar(c) {
-    var seg = function (cls, n) {
-      return n > 0 ? '<i class="' + cls + '" style="flex:' + n + '"></i>' : "";
-    };
-    return '<div class="bar" aria-hidden="true">' +
-      seg("up", c("up")) + seg("dn", c("down")) + seg("un", c("unknown")) + '</div>';
+  // Proportional ring: one arc per non-zero status laid onto a muted track.
+  // Segment colours are the AA status tokens — a chart is information.
+  function ring(c, N) {
+    var parts = [
+      ["up", c("up"), col.up],
+      ["down", c("down"), col.down],
+      ["unknown", c("unknown"), col.unknown]
+    ].filter(function (p) { return p[1] > 0; });
+    var gap = parts.length > 1 ? 0.8 : 0, off = 0;
+    var arcs = parts.map(function (p) {
+      var len = N ? p[1] / N * 100 : 0;
+      var dash = Math.max(len - gap, 0.4);
+      var start = off + (gap ? gap / 2 : 0);
+      off += len;
+      return '<circle class="sg" cx="60" cy="60" r="52" pathLength="100" stroke="' + p[2] +
+        '" stroke-dasharray="' + dash.toFixed(2) + ' ' + Math.max(100 - dash, 0.01).toFixed(2) +
+        '" stroke-dashoffset="' + (-start).toFixed(2) + '"/>';
+    }).join("");
+    return '<div class="rb" aria-hidden="true"><svg viewBox="0 0 120 120">' +
+      '<circle class="tk" cx="60" cy="60" r="52" pathLength="100"/>' + arcs +
+      '</svg><div class="core"><b>' + N + '</b><span>Total</span></div></div>';
   }
   var hx = function (d) {
     var c = col[d.status];
@@ -364,7 +367,7 @@ html,body{overflow:hidden;height:100%}
   function build() {
     gd.innerHTML = L.map(function (w) {
       return '<section class="w" id="' + w.id + '"><div class="ti"><span>' + w.ti + (w.t === "Edge" && w.k === "a" ? '<span class="sb">edge-switch</span>' : "") + '</span>' +
-        (w.k === "a" || w.k === "c" ? '<span class="tot"><b>–</b> | Total</span>' : "") + '</div>' +
+        (w.k === "a" ? '<span class="tot"><b>–</b> | Total</span>' : "") + '</div>' +
         '<div class="bd"></div><i class="rz"></i></section>';
     }).join("");
     paint(); place();
@@ -377,10 +380,11 @@ html,body{overflow:hidden;height:100%}
       var e = $("#" + w.id + " .bd"), sc = e && e.firstElementChild ? e.firstElementChild.scrollTop : 0;
       if (!e) return;
       e.innerHTML = w.k === "c"
-        ? '<div class="st">' + stat(w.t, c("up"), a.length) +
-            '<div class="side">' + mini(w.t, "down", c("down"), a.length) +
-              mini(w.t, "unknown", c("unknown"), a.length) + '</div>' +
-            bar(c) + '</div>'
+        ? '<div class="st"><div class="rows">' +
+            stat(w.t, "up", c("up"), a.length) +
+            stat(w.t, "down", c("down"), a.length) +
+            stat(w.t, "unknown", c("unknown"), a.length) +
+          '</div>' + ring(c, a.length) + '</div>'
         : '<div class="sc"><div class="devs">' +
           a.filter(passFilter).sort(function (x, y) { return (y.status === "down") - (x.status === "down") || (x.status === "unknown") - (y.status === "unknown"); }).map(hx).join("") + '</div></div>';
       var tt = $("#" + w.id + " .ti .tot");
