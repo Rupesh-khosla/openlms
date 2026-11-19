@@ -252,21 +252,21 @@ html,body{overflow:hidden;height:100%}
     ["Distribution", "Distribution-switch_count", "Distribution_Switch_Availability_Status"],
     ["Edge", "Edge-switch_count", "Edge_Switch_Availability_Status"]
   ];
-  // Default arrangement: all eight widgets on one uniform grid — four big
-  // count readouts across the top, four availability cards underneath, every
-  // card exactly CARD_H tall. Order is tier order (Router, Core,
-  // Distribution, Edge).
+  // Default arrangement: the count band sits across the top at CARD_H tall,
+  // the availability grids stack full-width below in tier order — exactly
+  // how the board is arranged live. The grid docks under the header, with
+  // no dead space above the cards.
   var CARD_H = 242;
   var L = [];
   TI.forEach(function (row, i) {
-    var t = row[0], x = i * 3;
-    L.push({ id: "c" + i, t: t, k: "c", x: x, y: 0, w: 3, h: 3, ti: row[1] });
-    L.push({ id: "a" + i, t: t, k: "a", x: x, y: 3, w: 3, h: 3, ti: row[2] });
+    var t = row[0];
+    L.push({ id: "c" + i, t: t, k: "c", x: i * 3, y: 0, w: 3, h: 3, ti: row[1] });
+    L.push({ id: "a" + i, t: t, k: "a", x: 0, y: 3 + i * 2, w: 12, h: 2, ti: row[2] });
   });
 
   // ---- widget layout persistence ---- //
-  // Bumped from v2: saved arrangements from the full-width stacked bands
-  // would otherwise pin visitors away from the new uniform grid.
+  // LKEY v3 is live: its saved positions match this default exactly, so
+  // users with v3 stored see the same board rather than a stale layout.
   var LKEY = "noc.layout.v3";
   function loadLayout() {
     try {
@@ -411,11 +411,11 @@ html,body{overflow:hidden;height:100%}
   }
   function place() {
     var W = gd.clientWidth; cw = (W - 11 * G) / 12;
-    // Every card is exactly CARD_H tall — two rows of content, centred in
-    // the remaining vertical space so the wall reads as one composed grid.
+    // Every count card is exactly CARD_H tall; the availability bands are
+    // two rows each. The grid docks under the header — no vertical void
+    // above or below the cards.
     rh = (CARD_H - (3 - 1) * G) / 3;
-    var total = 6 * rh + 5 * G;
-    var offsetY = Math.max(0, Math.floor((gd.clientHeight - total) / 2));
+    var offsetY = 0;
     L.forEach(function (w) {
       var s = $("#" + w.id); if (!s) return;
       s = s.style;
