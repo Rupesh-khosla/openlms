@@ -252,22 +252,22 @@ html,body{overflow:hidden;height:100%}
     ["Distribution", "Distribution-switch_count", "Distribution_Switch_Availability_Status"],
     ["Edge", "Edge-switch_count", "Edge_Switch_Availability_Status"]
   ];
-  // Default arrangement: the four count readouts sit across the top as one
-  // band; the availability grids stack full-width below. The count row order
-  // matches the wall's left-to-right narrative (Router, Core, Edge,
-  // Distribution) while the availability bands follow tier order.
-  var COUNT_SLOT = { Router: 0, Core: 1, Edge: 2, Distribution: 3 };
+  // Default arrangement: all eight widgets on one uniform grid — four big
+  // count readouts across the top, four availability cards underneath, every
+  // card exactly CARD_H tall. Order is tier order (Router, Core,
+  // Distribution, Edge).
+  var CARD_H = 242;
   var L = [];
   TI.forEach(function (row, i) {
-    var t = row[0], slot = COUNT_SLOT[t], h = i === TI.length - 1 ? 5 : 3;
-    L.push({ id: "c" + i, t: t, k: "c", x: slot * 3, y: 0, w: 3, h: 3, ti: row[1] });
-    L.push({ id: "a" + i, t: t, k: "a", x: 0, y: 3 + i * 3, w: 12, h: h, ti: row[2] });
+    var t = row[0], x = i * 3;
+    L.push({ id: "c" + i, t: t, k: "c", x: x, y: 0, w: 3, h: 3, ti: row[1] });
+    L.push({ id: "a" + i, t: t, k: "a", x: x, y: 3, w: 3, h: 3, ti: row[2] });
   });
 
   // ---- widget layout persistence ---- //
-  // Bumped from v1: saved drag-arrangements from the two-column layout would
-  // otherwise pin users to the old arrangement instead of the new default.
-  var LKEY = "noc.layout.v2";
+  // Bumped from v2: saved arrangements from the full-width stacked bands
+  // would otherwise pin visitors away from the new uniform grid.
+  var LKEY = "noc.layout.v3";
   function loadLayout() {
     try {
       var saved = JSON.parse(localStorage.getItem(LKEY) || "null");
@@ -411,12 +411,15 @@ html,body{overflow:hidden;height:100%}
   }
   function place() {
     var W = gd.clientWidth; cw = (W - 11 * G) / 12;
-    // gd is a flex child filling the board — widgets pack into its exact height
-    rh = Math.max(22, Math.floor((gd.clientHeight - 16 * G) / 17));
+    // Every card is exactly CARD_H tall — two rows of content, centred in
+    // the remaining vertical space so the wall reads as one composed grid.
+    rh = (CARD_H - (3 - 1) * G) / 3;
+    var total = 6 * rh + 5 * G;
+    var offsetY = Math.max(0, Math.floor((gd.clientHeight - total) / 2));
     L.forEach(function (w) {
       var s = $("#" + w.id); if (!s) return;
       s = s.style;
-      s.left = w.x * (cw + G) + "px"; s.top = w.y * (rh + G) + "px";
+      s.left = w.x * (cw + G) + "px"; s.top = offsetY + w.y * (rh + G) + "px";
       s.width = w.w * cw + (w.w - 1) * G + "px"; s.height = w.h * rh + (w.h - 1) * G + "px";
     });
   }
