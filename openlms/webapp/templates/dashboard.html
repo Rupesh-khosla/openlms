@@ -67,7 +67,7 @@ html,body{overflow:hidden;height:100%}
    stay pinned on the right instead of the strip growing the header. */
 .noc-board #ds{flex:1 1 auto;display:none;gap:8px;align-items:center;flex-wrap:nowrap;min-width:0;overflow-x:auto;overflow-y:hidden;font-size:11px;scrollbar-width:thin}
 .noc-board #ds.on{display:flex}
-.noc-board #ds .lbl{color:var(--down-tx);font-weight:600;white-space:nowrap;flex:none}
+.noc-board #ds .more{color:var(--down-tx);font-weight:600;white-space:nowrap;flex:none}
 .noc-board #ds button{flex:none;display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--down) 26%,transparent);color:var(--tx);border:1px solid var(--down);border-radius:12px;padding:2px 9px;font:inherit;font-size:10.5px;white-space:nowrap}
 .noc-board #ds button:hover{background:color-mix(in srgb,var(--down) 40%,transparent)}
 .noc-board #tp{position:fixed;z-index:40;display:none;pointer-events:none;align-items:stretch;filter:drop-shadow(0 3px 8px var(--shadow-color))}
@@ -311,10 +311,9 @@ html,body{overflow:hidden;height:100%}
     var down = D.filter(function (d) { return d.status === "down"; });
     if (!down.length) { downStrip.classList.remove("on"); downStrip.innerHTML = ""; return; }
     var shown = down.slice(0, 4);
-    downStrip.innerHTML = '<span class="lbl">' + down.length + ' down:</span>' +
-      shown.map(function (d) {
-        return '<button data-jump="' + d.id + '" title="' + esc(d.name) + ' — click to open">' + esc(d.name) + '</button>';
-      }).join("") + (down.length > shown.length ? '<span class="lbl">+' + (down.length - shown.length) + ' more</span>' : '');
+    downStrip.innerHTML = shown.map(function (d) {
+      return '<button data-jump="' + d.id + '" title="' + esc(d.name) + ' — click to open">' + esc(d.name) + '</button>';
+    }).join("") + (down.length > shown.length ? '<span class="more">+' + (down.length - shown.length) + ' more</span>' : '');
     downStrip.classList.add("on");
   }
   function build() {
