@@ -28,20 +28,19 @@ html,body{overflow:hidden;height:100%}
 .noc-board .ti>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .noc-board .rz{position:absolute;right:2px;bottom:2px;width:11px;height:11px;cursor:nwse-resize;opacity:0;background:linear-gradient(135deg,transparent 52%,var(--text-tertiary) 52% 64%,transparent 64% 76%,var(--text-tertiary) 76% 88%,transparent 88%)}
 .noc-board .w:hover .rz{opacity:1}
-/* tier stat tile — a stack of filled status discs (up/down/unknown) with a
-   count beside each, and one large proportional ring with the tier total in
-   the core. Shape carries the status, colour only reinforces it. */
-.noc-board .st{height:calc(100cqh - 20px);display:flex;align-items:center;justify-content:space-evenly;gap:clamp(10px,3.5cqw,26px);width:100%}
-.noc-board .rows{display:flex;flex-direction:column;gap:clamp(6px,3cqh,13px);min-width:0}
-.noc-board .s{display:flex;align-items:center;gap:clamp(8px,2.4cqh,12px);margin:0;padding:0;background:none;border:0;border-radius:var(--radius-pill);text-align:left;color:var(--up)}
-.noc-board .s .disc{flex:none;display:grid;place-items:center;width:clamp(34px,max(27cqh,10cqw),56px);aspect-ratio:1;border-radius:50%;background:var(--surface-raised);color:var(--mut);box-shadow:0 2px 5px var(--shadow-color);transition:transform .16s ease}
+/* tier stat tile — a stack of filled status discs (up/down) with a count
+   beside each, and one large proportional ring with the tier total in the
+   core. Shape carries the status, colour only reinforces it. */
+.noc-board .st{height:calc(100cqh - 20px);display:flex;align-items:center;justify-content:space-evenly;gap:clamp(14px,4cqw,30px);width:100%}
+.noc-board .rows{display:flex;flex-direction:column;gap:clamp(14px,10cqh,24px);min-width:0}
+.noc-board .s{display:flex;align-items:center;gap:clamp(9px,3cqh,14px);margin:0;padding:0;background:none;border:0;border-radius:var(--radius-pill);text-align:left;color:var(--up)}
+.noc-board .s .disc{flex:none;display:grid;place-items:center;width:clamp(40px,max(33cqh,11cqw),64px);aspect-ratio:1;border-radius:50%;background:var(--surface-raised);color:var(--mut);box-shadow:0 2px 5px var(--shadow-color);transition:transform .16s ease}
 .noc-board .s:hover .disc{transform:translateY(-1px) scale(1.05)}
-.noc-board .s .disc svg{width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-.noc-board .s .cnt{display:flex;flex-direction:column;gap:1px;min-width:0}
-.noc-board .s .n{font-size:clamp(17px,min(21cqh,7.5cqw),31px);font-weight:700;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.noc-board .s .lb{font-size:8.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;line-height:1.15;color:var(--mut);white-space:nowrap}
+.noc-board .s .disc svg{width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:2.75;stroke-linecap:round;stroke-linejoin:round}
+.noc-board .s .cnt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.noc-board .s .n{font-size:clamp(19px,min(24cqh,8.2cqw),35px);font-weight:600;line-height:.95;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.noc-board .s .lb{font-size:9px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;line-height:1.15;color:var(--mut);white-space:nowrap}
 .noc-board .s.down{color:var(--down-tx)}
-.noc-board .s.unknown{color:var(--unk-text)}
 /* a zero gets a ghost disc so real signals keep the colour */
 .noc-board .s.z{color:var(--mut)}
 .noc-board .s.z .disc{background:transparent;border:1.5px solid currentColor;box-shadow:none}
@@ -50,13 +49,14 @@ html,body{overflow:hidden;height:100%}
 .noc-board .s.hot .disc{animation:disc-ping 2s ease-out infinite}
 @keyframes disc-ping{0%,100%{box-shadow:0 0 0 3px color-mix(in srgb,var(--down) 42%,transparent),0 2px 9px color-mix(in srgb,var(--down) 55%,transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--down) 14%,transparent),0 2px 11px color-mix(in srgb,var(--down) 65%,transparent)}}
 @media (prefers-reduced-motion:reduce){.noc-board .s.hot .disc{animation:none}}
-/* proportional ring: one arc per non-zero status against a muted track */
-.noc-board .rb{position:relative;flex:none;width:clamp(84px,min(74cqh,48cqw),170px);aspect-ratio:1}
+/* proportional ring: up and down arcs over a muted track — any unknown
+   devices are simply not accounted for in the fill */
+.noc-board .rb{position:relative;flex:none;width:clamp(96px,min(84cqh,46cqw),172px);aspect-ratio:1}
 .noc-board .rb svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
-.noc-board .rb circle{fill:none;stroke-width:11}
+.noc-board .rb circle{fill:none;stroke-width:12}
 .noc-board .rb .tk{stroke:var(--trk)}
 .noc-board .rb .core{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:2px;text-align:center}
-.noc-board .rb .core b{font-size:clamp(17px,min(21cqh,10cqw),38px);font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--tx)}
+.noc-board .rb .core b{font-size:clamp(19px,min(23cqh,11cqw),40px);font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--tx)}
 .noc-board .rb .core span{font-size:8px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mut)}
 .noc-board .sc{height:calc(100cqh - 20px);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--mut) transparent;display:flex;flex-direction:column;justify-content:safe center}
 .noc-board .sb{font-size:9px;font-weight:500;color:var(--mut);margin-left:6px}
@@ -165,9 +165,9 @@ html,body{overflow:hidden;height:100%}
   .noc-board #gd{position:static;flex:none;display:flex;flex-direction:column;gap:8px;padding:0 8px 8px;min-height:0}
   .noc-board .w{position:static!important;width:100%!important;height:auto!important;container-type:normal;min-height:0;flex:0 0 auto}
   .noc-board .st{height:auto;padding:6px 0 8px;column-gap:14px;justify-content:flex-start}
-  .noc-board .s .disc{width:34px}
-  .noc-board .s .n{font-size:19px}
-  .noc-board .rb{width:96px}
+  .noc-board .s .disc{width:38px}
+  .noc-board .s .n{font-size:20px}
+  .noc-board .rb{width:110px}
   .noc-board .sc{height:auto;max-height:44vh}
   .noc-board .hx{width:72px}
 }
@@ -279,11 +279,10 @@ html,body{overflow:hidden;height:100%}
 
   // Status arrows drawn as a heavy line stroke so the disc fill carries the
   // colour and the shape carries the meaning — legible for colour-blind
-  // operators. Unknown stays a hollow circle.
+  // operators. Unknown is not part of this compact readout.
   var ARROW = {
     up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>',
-    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12l7 7 7-7"/></svg>',
-    unknown: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.6"/></svg>'
+    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12l7 7 7-7"/></svg>'
   };
   function stat(t, k, n, N) {
     var lab = LB[k];
@@ -295,13 +294,13 @@ html,body{overflow:hidden;height:100%}
       '<span class="disc" aria-hidden="true"' + (on ? ' style="background:' + fill + ';color:' + inkFor(fill, 3) + '"' : '') + '>' + ARROW[k] + '</span>' +
       '<span class="cnt"><b class="n">' + n + '</b><span class="lb">' + lab + '</span></span></button>';
   }
-  // Proportional ring: one arc per non-zero status laid onto a muted track.
-  // Segment colours are the AA status tokens — a chart is information.
+  // Proportional ring: up and down arcs over a muted track, with any
+  // unknown devices simply left unfilled. Segment colours are the AA status
+  // tokens — a chart is information.
   function ring(c, N) {
     var parts = [
       ["up", c("up"), col.up],
-      ["down", c("down"), col.down],
-      ["unknown", c("unknown"), col.unknown]
+      ["down", c("down"), col.down]
     ].filter(function (p) { return p[1] > 0; });
     var gap = parts.length > 1 ? 0.8 : 0, off = 0;
     var arcs = parts.map(function (p) {
@@ -383,7 +382,6 @@ html,body{overflow:hidden;height:100%}
         ? '<div class="st"><div class="rows">' +
             stat(w.t, "up", c("up"), a.length) +
             stat(w.t, "down", c("down"), a.length) +
-            stat(w.t, "unknown", c("unknown"), a.length) +
           '</div>' + ring(c, a.length) + '</div>'
         : '<div class="sc"><div class="devs">' +
           a.filter(passFilter).sort(function (x, y) { return (y.status === "down") - (x.status === "down") || (x.status === "unknown") - (y.status === "unknown"); }).map(hx).join("") + '</div></div>';
