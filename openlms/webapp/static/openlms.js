@@ -429,60 +429,79 @@
   _syncThemeControl();
 
   // ---- Account menu (non-modal dialog anchored above the rail footer) ---- //
-  var _accountDialog = document.getElementById("account-dialog");
-  var _accountBtn = document.getElementById("account-btn");
+  // Resolve both nodes on every interaction: the soft refresh replaces the
+  // sidebar, so a node captured at load would later measure 0x0 and park the
+  // menu off-screen (looked like the button had stopped working).
+  function _accountDialogEl() { return document.getElementById("account-dialog"); }
+  function _accountBtnEl() { return document.getElementById("account-btn"); }
 
   function _positionAccountMenu() {
-    if (!_accountDialog) return;
+    var dlg = _accountDialogEl();
+    if (!dlg) return;
+    var btn = _accountBtnEl();
     var desktop = window.matchMedia("(min-width: 769px)").matches;
-    var r = _accountBtn ? _accountBtn.getBoundingClientRect() : null;
+    var r = btn ? btn.getBoundingClientRect() : null;
     if (!desktop || !r) {
-      _accountDialog.style.left = "";
-      _accountDialog.style.bottom = "";
+      dlg.style.left = "";
+      dlg.style.bottom = "";
       return;
     }
     var w = Math.min(276, window.innerWidth - 24);
     var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
-    _accountDialog.style.left = left + "px";
-    _accountDialog.style.bottom = Math.max(8, window.innerHeight - r.top + 8) + "px";
+    dlg.style.left = left + "px";
+    dlg.style.bottom = Math.max(8, window.innerHeight - r.top + 8) + "px";
   }
 
   function _openAccountMenu() {
-    if (!_accountDialog || _accountDialog.open) return;
+    var dlg = _accountDialogEl();
+    if (!dlg || dlg.open) return;
     if (document.body.classList.contains("nav-open")) _setNav(false);
     _positionAccountMenu();
-    if (typeof _accountDialog.show === "function") _accountDialog.show();
-    else _accountDialog.setAttribute("open", "");
-    if (_accountBtn) _accountBtn.setAttribute("aria-expanded", "true");
+    if (typeof dlg.show === "function") dlg.show();
+    else dlg.setAttribute("open", "");
+    var btn = _accountBtnEl();
+    if (btn) btn.setAttribute("aria-expanded", "true");
   }
 
   function _closeAccountMenu(returnFocus) {
-    if (!_accountDialog || !_accountDialog.open) return;
-    var hadFocus = _accountDialog.contains(document.activeElement);
-    _accountDialog.close();
-    if (_accountBtn) _accountBtn.setAttribute("aria-expanded", "false");
-    if (returnFocus && hadFocus && _accountBtn) _accountBtn.focus();
+    var dlg = _accountDialogEl();
+    if (!dlg || !dlg.open) return;
+    var hadFocus = dlg.contains(document.activeElement);
+    dlg.close();
+    var btn = _accountBtnEl();
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    if (returnFocus && hadFocus && btn) btn.focus();
   }
 
   document.addEventListener("click", function (e) {
-    if (!_accountDialog || !_accountDialog.open) return;
+    var dlg = _accountDialogEl();
+    if (!dlg || !dlg.open) return;
     if (e.target.closest && e.target.closest("#account-dialog, #account-btn")) return;
     _closeAccountMenu(false);
   });
 
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape" || !_accountDialog || !_accountDialog.open) return;
+    var dlg = _accountDialogEl();
+    if (e.key !== "Escape" || !dlg || !dlg.open) return;
     e.preventDefault();
     _closeAccountMenu(true);
   });
 
   window.addEventListener("resize", function () {
-    if (_accountDialog && _accountDialog.open) _positionAccountMenu();
+    var dlg = _accountDialogEl();
+    if (dlg && dlg.open) _positionAccountMenu();
   });
 
   document.addEventListener("openlms:refreshed", function () {
     _syncLiveControls();
     _syncThemeControl();
+    // A refresh may land while the menu is open: re-anchor to the new button.
+    var dlg = _accountDialogEl();
+    if (dlg && dlg.open) {
+      _positionAccountMenu();
+      var btn = _accountBtnEl();
+      if (btn) btn.setAttribute("aria-expanded", "true");
+    }
   });
 
   // ---- U2: htmx request progress bar ---- //
@@ -504,7 +523,8 @@
 
     // Account menu: the avatar opens a dialog with settings + logout.
     if (el.closest("#account-btn")) {
-      if (_accountDialog && _accountDialog.open) _closeAccountMenu(true);
+      var accountDlg = _accountDialogEl();
+      if (accountDlg && accountDlg.open) _closeAccountMenu(true);
       else _openAccountMenu();
       return;
     }
@@ -948,6 +968,19 @@
 
   var _refreshBusy = false;
 
+  // Sidebar markup with tooltip state normalised (the rail shim moves
+  // `title` into `data-tip` while the pointer is inside), so an unchanged
+  // sidebar is not needlessly replaced on every refresh tick.
+  function _sidebarMarkup(el) {
+    var copy = el.cloneNode(true);
+    copy.querySelectorAll("[data-tip]").forEach(function (n) {
+      var t = n.getAttribute("data-tip");
+      if (t) n.setAttribute("title", t);
+      n.removeAttribute("data-tip");
+    });
+    return copy.outerHTML;
+  }
+
   function softRefresh() {
     if (_livePaused) return; // paused (A7): no auto content swaps
     if (_refreshBusy || _refreshInteracting()) return;
@@ -977,7 +1010,9 @@
         curMain.innerHTML = newMain.innerHTML;
         var newSide = doc.querySelector("aside.sidebar");
         var curSide = document.querySelector("aside.sidebar");
-        if (newSide && curSide) curSide.outerHTML = newSide.outerHTML;
+        if (newSide && curSide && _sidebarMarkup(newSide) !== _sidebarMarkup(curSide)) {
+          curSide.outerHTML = newSide.outerHTML;
+        }
         var newMeta = doc.querySelector('meta[name="auto-refresh-interval"]');
         if (newMeta && _refreshMeta) _refreshMeta.setAttribute("content", newMeta.getAttribute("content"));
         _restoreFormState(formState);

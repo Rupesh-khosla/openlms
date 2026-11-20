@@ -305,6 +305,24 @@ def test_auto_refresh_js_wired(client):
     assert b"openlms:refreshed" in body
 
 
+def test_auto_refresh_keeps_live_sidebar_and_account_nodes(client):
+    """Regression: the 30s soft refresh must not strand captured nodes.
+
+    Replacing the sidebar every tick detached the cached #account-btn, whose
+    zero-size rect parked the menu below the viewport until a reload. The
+    sidebar swap is now conditional and the account menu re-resolves both
+    nodes on every interaction.
+    """
+    body = client.get("/static/openlms.js").content.decode("utf-8")
+    assert "_sidebarMarkup" in body
+    assert "!== _sidebarMarkup(curSide)" in body
+    assert "function _accountDialogEl()" in body
+    assert "function _accountBtnEl()" in body
+    # No module-scope capture of the nodes that the refresh replaces.
+    assert 'var _accountBtn = document.getElementById("account-btn")' not in body
+    assert 'var _accountDialog = document.getElementById("account-dialog")' not in body
+
+
 def test_asset_hard_refresh_wired(client):
     page = client.get("/")
     assert page.status_code == 200
