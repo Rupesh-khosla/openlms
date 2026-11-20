@@ -76,7 +76,7 @@ body.hx-busy #hx-progress { opacity: 1; width: 100%; transition: width 1.2s ease
 .tile { background: var(--bg-panel); border: 1px solid var(--panel-border); border-radius: var(--card-radius); padding: 16px 20px; }
 .tile-value { font-size: 28px; font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; }
 .tile-label { color: var(--text-muted); font-size: var(--text-sm); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
-.tile-ok .tile-value { color: var(--ok); }
+.tile-ok .tile-value { color: var(--ok-text); }
 .tile-warning .tile-value { color: var(--warn); }
 .tile-critical .tile-value { color: var(--crit-text); }
 

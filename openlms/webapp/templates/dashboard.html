@@ -33,7 +33,7 @@ html,body{overflow:hidden;height:100%}
    core. Shape carries the status, colour only reinforces it. */
 .noc-board .st{height:calc(100cqh - 20px);display:flex;align-items:center;justify-content:space-evenly;gap:clamp(14px,4cqw,30px);width:100%}
 .noc-board .rows{display:flex;flex-direction:column;gap:clamp(14px,10cqh,24px);min-width:0}
-.noc-board .s{display:flex;align-items:center;gap:clamp(9px,3cqh,14px);margin:0;padding:0;background:none;border:0;border-radius:var(--radius-pill);text-align:left;color:var(--up)}
+.noc-board .s{display:flex;align-items:center;gap:clamp(9px,3cqh,14px);margin:0;padding:0;background:none;border:0;border-radius:var(--radius-pill);text-align:left;color:var(--up-text)}
 .noc-board .s .disc{flex:none;display:grid;place-items:center;width:clamp(40px,max(33cqh,11cqw),64px);aspect-ratio:1;border-radius:50%;background:var(--surface-raised);color:var(--mut);box-shadow:0 2px 5px var(--shadow-color);transition:transform .16s ease}
 .noc-board .s:hover .disc{transform:translateY(-1px) scale(1.05)}
 .noc-board .s .disc svg{width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:2.75;stroke-linecap:round;stroke-linejoin:round}
@@ -567,7 +567,7 @@ html,body{overflow:hidden;height:100%}
     var dn = ifaces.length - up, n = ifaces.length;
     return '<div class="mc"><b>Interfaces</b>' +
       '<div class="pbar"><i style="width:' + (up / n * 100) + '%"></i><i class="dn" style="width:' + (dn / n * 100) + '%"></i></div>' +
-      '<div class="plg"><span style="color:var(--up)">● ' + up + ' up</span><span style="color:var(--down-tx)">● ' + dn + ' down</span></div>' +
+      '<div class="plg"><span style="color:var(--up-text)">● ' + up + ' up</span><span style="color:var(--down-tx)">● ' + dn + ' down</span></div>' +
       '<small>— interfaces.oper_status</small></div>';
   }
   function alertsPanel(alerts) {
