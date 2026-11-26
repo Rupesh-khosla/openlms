@@ -18,6 +18,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   {% endif %}
   <meta name="auto-refresh-interval" content="{{ auto_refresh_seconds if auto_refresh_seconds is not none else 30 }}">
+  <meta name="soft-refresh" content="{% block soft_refresh %}on{% endblock %}">
   <meta name="app-revision" content="{{ app_revision }}">
 </head>
 <body>

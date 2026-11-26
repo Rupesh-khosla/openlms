@@ -763,12 +763,18 @@ def _group_rows(rows: list[dict]) -> list[dict]:
     return out
 
 
-def root_mac_names(session, device_names: dict[int, str] | None = None) -> dict[str, str]:
+def root_mac_names(session, device_names: dict[int, str] | None = None,
+                   macs: set[str] | None = None) -> dict[str, str]:
     """Normalized root-MAC -> device name map.
 
-    Current roots first (StpInstance.is_root), then past roots
-    (StpHistory.is_root), then Interface.mac as fallback — shared by the
-    timeline describer and the topology STP table.
+    Current roots (StpInstance) and interface MACs are always included; both
+    tables are small. ``macs`` is the set of raw MACs found in the events
+    being rendered — only those trigger a StpHistory lookup, which is served
+    by ix_stp_history_root_mac. Without it the multi-million-row history
+    table is never scanned (that scan used to add ~20s per page view).
+
+    Precedence matches the old behaviour: current roots, then past roots,
+    then Interface.mac as fallback.
     """
     if device_names is None:
         device_names = {d.id: d.name for d in session.query(Device.id, Device.name)}
@@ -778,11 +784,26 @@ def root_mac_names(session, device_names: dict[int, str] | None = None) -> dict[
         if mac:
             mac_names.setdefault(_norm_mac(mac),
                                  device_names.get(device_id, f"device {device_id}"))
-    for device_id, mac in (session.query(StpHistory.device_id, StpHistory.root_mac)
-                           .filter(StpHistory.is_root.is_(True)).distinct()):
-        if mac:
-            mac_names.setdefault(_norm_mac(mac),
-                                 device_names.get(device_id, f"device {device_id}"))
+    if macs:
+        # Only resolve MACs the current tables did not answer, and stop at
+        # the first matching history row: a root MAC repeats once per poll,
+        # so an unbounded IN query would read thousands of rows per MAC.
+        pending: dict[str, str] = {}
+        for raw in macs:
+            key = _norm_mac(raw)
+            if key not in mac_names and key not in pending:
+                pending[key] = raw
+        for key, raw in pending.items():
+            row = None
+            for candidate in dict.fromkeys((raw, raw.lower(), raw.upper())):
+                row = (session.query(StpHistory.device_id)
+                       .filter(StpHistory.root_mac == candidate,
+                               StpHistory.is_root.is_(True))
+                       .limit(1).first())
+                if row is not None:
+                    break
+            if row is not None:
+                mac_names[key] = device_names.get(row[0], f"device {row[0]}")
     for device_id, mac in (session.query(Interface.device_id, Interface.mac)
                            .filter(Interface.mac.isnot(None))):
         if mac:
@@ -791,7 +812,23 @@ def root_mac_names(session, device_names: dict[int, str] | None = None) -> dict[
     return mac_names
 
 
-def describe_events(session, events) -> list[dict]:
+def event_macs(events) -> set[str]:
+    """Raw root-bridge MACs referenced by topology event summaries."""
+    macs: set[str] = set()
+    for e in events:
+        summary = e.summary or ""
+        m = _ROOT_CHANGED_RE.search(summary)
+        if m:
+            macs.update((m.group(2), m.group(3)))
+            continue
+        m = _ROOT_ELECTED_RE.search(summary)
+        if m:
+            macs.add(m.group(3))
+    return macs
+
+
+def describe_events(session, events, device_names: dict[int, str] | None = None,
+                    mac_names: dict[str, str] | None = None) -> list[dict]:
     """Enrich TopologyEvent rows for timeline widgets (render-time only).
 
     Resolves old/new root bridge MACs to device names (StpInstance.is_root
@@ -800,9 +837,14 @@ def describe_events(session, events) -> list[dict]:
     priority deltas, assigns friendly kind labels, and groups same-second
     bursts of the same kind/observer into a single expandable entry.
     Unparseable summaries fall back to their raw text — never raises.
+
+    Callers that also render the STP table can pass precomputed names so the
+    map is built once per request instead of twice.
     """
-    device_names = {d.id: d.name for d in session.query(Device.id, Device.name)}
-    mac_names = root_mac_names(session, device_names)
+    if device_names is None:
+        device_names = {d.id: d.name for d in session.query(Device.id, Device.name)}
+    if mac_names is None:
+        mac_names = root_mac_names(session, device_names, macs=event_macs(events))
 
     rows = [_describe_one(e, device_names, mac_names) for e in events]
     return _group_rows(rows)

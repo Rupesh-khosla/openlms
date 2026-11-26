@@ -1,8 +1,13 @@
 {% extends "base.html" %}
 {% set nav = "topology" %}
+{# The graph owns a live D3 simulation and the page is large (hundreds of
+   STP rows); a 30s full-page fetch + innerHTML swap restarts all of it.
+   Operators refresh or re-collect explicitly instead. #}
+{% block soft_refresh %}off{% endblock %}
 {% block title %}Topology &amp; STP — OpenLMS{% endblock %}
 {% block page_title %}Topology &amp; Spanning Tree{% endblock %}
 {% block page_actions %}
+  <a class="btn" href="/topology">Refresh</a>
   <button class="btn btn-primary" data-topo="collect" id="collect-all-btn">Collect All Devices</button>
   <a class="btn" href="/api/topology/graph" target="_blank">Graph JSON</a>
 {% endblock %}
@@ -178,7 +183,7 @@ async function pollCollectionStatus(btn, csrfToken) {
     }
 }
 </script>
-<script src="https://d3js.org/d3.v7.min.js"></script>
+<script src="/static/vendor/d3.v7.min.js?v={{ app_revision }}"></script>
 <script>
 (function() {
   var container = document.getElementById('topo-graph');

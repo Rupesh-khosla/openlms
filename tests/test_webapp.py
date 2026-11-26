@@ -323,6 +323,20 @@ def test_auto_refresh_keeps_live_sidebar_and_account_nodes(client):
     assert 'var _accountDialog = document.getElementById("account-dialog")' not in body
 
 
+def test_topology_page_opts_out_of_soft_refresh_and_vendors_d3(client):
+    """The D3 graph + long STP table must not be refetched every 30 seconds."""
+    page = client.get("/topology")
+    assert page.status_code == 200
+    body = page.text
+    assert '<meta name="soft-refresh" content="off">' in body
+    assert "/static/vendor/d3.v7.min.js" in body
+    assert "https://d3js.org" not in body
+    js = client.get("/static/openlms.js").content.decode("utf-8")
+    assert "_softRefreshDisabled" in js
+    # Other pages still get the normal auto-refresh behaviour.
+    assert '<meta name="soft-refresh" content="on">' in client.get("/").text
+
+
 def test_asset_hard_refresh_wired(client):
     page = client.get("/")
     assert page.status_code == 200

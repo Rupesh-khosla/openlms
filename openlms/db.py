@@ -413,7 +413,7 @@ class StpHistory(Base, TimestampMixin):
     id = Column(Integer, primary_key=True)
     device_id = Column(Integer, ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
     vlan = Column(Integer, nullable=False)
-    root_mac = Column(String(32))
+    root_mac = Column(String(32), index=True)
     root_priority = Column(Integer)
     local_priority = Column(Integer)
     is_root = Column(Boolean, default=False)
@@ -871,6 +871,13 @@ def _ensure_indexes() -> None:
             "ix_job_runs_job_status_started",
             "CREATE INDEX IF NOT EXISTS ix_job_runs_job_status_started "
             "ON job_runs (job_id, status, started_at)",
+        ),
+        # Topology timeline resolves a handful of past root MACs without
+        # scanning the multi-million-row STP history table.
+        (
+            "ix_stp_history_root_mac",
+            "CREATE INDEX IF NOT EXISTS ix_stp_history_root_mac "
+            "ON stp_history (root_mac)",
         ),
     )
     for name, ddl in statements:

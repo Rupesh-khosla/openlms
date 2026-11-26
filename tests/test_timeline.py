@@ -182,3 +182,75 @@ def test_topology_page_renders_enriched_timeline(client, database):
         assert "show detail" in html
     finally:
         _cleanup_page_events()
+
+
+def _capture_sql(session):
+    """Collect statements executed through this session's engine."""
+    from sqlalchemy import event
+
+    statements: list[str] = []
+    bind = session.get_bind()
+
+    def capture(conn, cursor, statement, params, context, executemany):
+        statements.append(statement.lower())
+
+    event.listen(bind, "before_cursor_execute", capture)
+    return statements, lambda: event.remove(bind, "before_cursor_execute", capture)
+
+
+def test_root_names_do_not_scan_history_without_requested_macs(database):
+    """Current-root naming must stay off the multi-million-row history table."""
+    from openlms.db import SessionLocal, StpHistory
+    from openlms.services.topology import root_mac_names
+
+    hist_mac = "aabb.cc00.beef"
+    dev_id = _core_sw_id()
+    with SessionLocal() as s:
+        s.add(StpHistory(device_id=dev_id, vlan=996, root_mac=hist_mac,
+                         root_priority=32768, local_priority=32768, is_root=True,
+                         recorded_at=utcnow()))
+        s.commit()
+    try:
+        with SessionLocal() as s:
+            names = {d.id: d.name for d in s.query(Device.id, Device.name)}
+            statements, stop = _capture_sql(s)
+            try:
+                current = root_mac_names(s, names)
+                assert not any("stp_history" in stmt for stmt in statements), (
+                    "root_mac_names scanned stp_history without a targeted MAC set")
+                statements.clear()
+                # A MAC already resolved as a current root is not looked up
+                # in history.
+                root_mac_names(s, names, macs={NEW_MAC})
+                assert not any("stp_history" in stmt for stmt in statements)
+                statements.clear()
+                targeted = root_mac_names(s, names, macs={hist_mac})
+            finally:
+                stop()
+            key = hist_mac.replace(".", "")
+            assert key not in current                   # not a current root
+            assert targeted[key] == "core-sw-01"        # resolved on demand
+            assert any("stp_history" in stmt and "root_mac = ?" in stmt
+                       for stmt in statements)
+    finally:
+        with SessionLocal() as s:
+            s.query(StpHistory).filter_by(vlan=996).delete(synchronize_session=False)
+            s.commit()
+
+
+def test_timeline_without_root_macs_never_touches_history(database):
+    """A page of TCN/neighbor events must not scan STP history either."""
+    from openlms.db import SessionLocal
+    from openlms.services.topology import describe_events
+
+    ev = TopologyEvent(device_id=None, kind="stp_tcn", vlan=10,
+                       summary="Topology-change burst on VLAN 10 (sw1): +12 changes",
+                       detail=None, severity="warning", occurred_at=utcnow())
+    with SessionLocal() as s:
+        statements, stop = _capture_sql(s)
+        try:
+            rows = describe_events(s, [ev])
+        finally:
+            stop()
+    assert rows[0]["kind_label"] == "STP topology-change burst"
+    assert not any("stp_history" in stmt for stmt in statements)

@@ -541,8 +541,11 @@ def topology_page(request: Request):
         events = (session.query(TopologyEvent)
                   .order_by(TopologyEvent.occurred_at.desc()).limit(100).all())
         stp_rows = (session.query(StpInstance).all())
-        device_names = {d.id: d.name for d in session.query(Device).all()}
-        root_names = topology.root_mac_names(session, device_names)
+        device_names = {d.id: d.name for d in session.query(Device.id, Device.name)}
+        # Resolve current roots + only the MACs referenced by these events;
+        # never scan the full STP history on a page render.
+        mac_names = topology.root_mac_names(
+            session, device_names, macs=topology.event_macs(events))
         now = utcnow()
         stp = []
         for s in stp_rows:
@@ -550,7 +553,7 @@ def topology_page(request: Request):
             stp.append({
                 "device": device_names.get(s.device_id, "?"), "device_id": s.device_id,
                 "vlan": s.vlan, "root_mac": s.root_mac,
-                "root_name": root_names.get(topology._norm_mac(s.root_mac)) if s.root_mac else None,
+                "root_name": mac_names.get(topology._norm_mac(s.root_mac)) if s.root_mac else None,
                 "root_priority": s.root_priority, "root_cost": s.root_cost,
                 "local_priority": s.local_priority, "is_root": s.is_root,
                 "root_port": s.root_port, "topology_changes": s.topology_changes,
@@ -560,7 +563,8 @@ def topology_page(request: Request):
         stp.sort(key=lambda r: (r["vlan"], 0 if r["is_root"] else 1,
                                 r["root_mac"] or "", r["device"]))
         return render(request, "topology.html",
-                      {"events": topology.describe_events(session, events),
+                      {"events": topology.describe_events(
+                          session, events, device_names, mac_names),
                        "stp": stp}, user)
 
 

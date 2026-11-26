@@ -255,7 +255,7 @@ def create_app() -> FastAPI:
     # plus X-Frame-Options stops clickjacking.
     _CSP = (
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://d3js.org; "
+        "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; "
         "font-src 'self' data:; "

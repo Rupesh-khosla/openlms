@@ -24,6 +24,7 @@ test-results/
 .credential_key
 
 # Local test/tooling artifacts
+.tmp/
 .test-data/
 .opencode/
 .test-debug.py

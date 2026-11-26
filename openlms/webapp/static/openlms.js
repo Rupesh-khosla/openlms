@@ -873,8 +873,13 @@
 
   // ---- Soft auto-refresh (background fetch + content swap) ---- //
   var _refreshMeta = document.querySelector('meta[name="auto-refresh-interval"]');
+  var _softMeta = document.querySelector('meta[name="soft-refresh"]');
   var _revMeta = document.querySelector('meta[name="app-revision"]');
   var _pendingHardReload = false;
+
+  function _softRefreshDisabled() {
+    return !!_softMeta && _softMeta.getAttribute("content") === "off";
+  }
 
   function _refreshIntervalSecs() {
     if (!_refreshMeta) return 0;
@@ -982,7 +987,7 @@
   }
 
   function softRefresh() {
-    if (_livePaused) return; // paused (A7): no auto content swaps
+    if (_livePaused || _softRefreshDisabled()) return; // paused (A7) or page opted out
     if (_refreshBusy || _refreshInteracting()) return;
     if (_path === "/login") return;
     _refreshBusy = true;
@@ -1027,7 +1032,7 @@
 
   (function scheduleRefresh() {
     var secs = _refreshIntervalSecs();
-    if (secs <= 0 || _path === "/login") return; // disabled — reload page to pick up re-enable
+    if (secs <= 0 || _path === "/login" || _softRefreshDisabled()) return;
     setTimeout(function () {
       if (_pendingHardReload && !_refreshInteracting()) {
         window.location.reload();
