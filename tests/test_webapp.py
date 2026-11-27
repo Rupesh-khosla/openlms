@@ -1,9 +1,6 @@
 """Web app + REST API tests."""
 from __future__ import annotations
 
-import json
-import time
-
 from openlms.db import Device, SessionLocal
 
 
@@ -323,18 +320,49 @@ def test_auto_refresh_keeps_live_sidebar_and_account_nodes(client):
     assert 'var _accountDialog = document.getElementById("account-dialog")' not in body
 
 
-def test_topology_page_opts_out_of_soft_refresh_and_vendors_d3(client):
-    """The D3 graph + long STP table must not be refetched every 30 seconds."""
+def test_topology_page_opts_out_of_soft_refresh_and_has_no_map(client):
+    """The long STP table opts out of the 30s swap; the map moved to /."""
     page = client.get("/topology")
     assert page.status_code == 200
     body = page.text
     assert '<meta name="soft-refresh" content="off">' in body
-    assert "/static/vendor/d3.v7.min.js" in body
-    assert "https://d3js.org" not in body
+    assert "Layer-2 map" not in body
+    assert 'id="topo-graph"' not in body
+    assert "/static/vendor/d3.v7.min.js" not in body
     js = client.get("/static/openlms.js").content.decode("utf-8")
     assert "_softRefreshDisabled" in js
     # Other pages still get the normal auto-refresh behaviour.
     assert '<meta name="soft-refresh" content="on">' in client.get("/").text
+
+
+def test_dashboard_has_layer2_map_popout(client):
+    """The dashboard header opens the map in a native dialog, D3 lazy-loaded."""
+    page = client.get("/")
+    assert page.status_code == 200
+    body = page.text
+    assert 'id="mp"' in body
+    assert 'aria-haspopup="dialog"' in body
+    assert 'aria-controls="map-modal"' in body
+    assert 'id="map-modal"' in body
+    assert 'data-d3-src="/static/vendor/d3.v7.min.js' in body
+    assert "/static/topology-map.js" in body
+    assert 'id="map-status"' in body
+    assert 'aria-label="Close map"' in body
+    # The old inline topology map is not part of the board.
+    assert 'id="topo-graph"' not in body
+
+    module = client.get("/static/topology-map.js")
+    assert module.status_code == 200
+    src = module.text
+    for marker in (
+        "OpenLMSMap",
+        "/api/topology/graph",
+        "showModal",
+        "prefers-reduced-motion",
+        "data-map-action",
+        "#mp",
+    ):
+        assert marker in src, f"topology-map.js is missing {marker!r}"
 
 
 def test_asset_hard_refresh_wired(client):

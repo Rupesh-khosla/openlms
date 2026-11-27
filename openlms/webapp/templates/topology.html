@@ -1,55 +1,15 @@
 {% extends "base.html" %}
 {% set nav = "topology" %}
-{# The graph owns a live D3 simulation and the page is large (hundreds of
-   STP rows); a 30s full-page fetch + innerHTML swap restarts all of it.
-   Operators refresh or re-collect explicitly instead. #}
+{# The STP table can run to hundreds of rows; a 30s full-page fetch +
+   innerHTML swap is wasteful. Operators refresh or re-collect explicitly. #}
 {% block soft_refresh %}off{% endblock %}
 {% block title %}Topology &amp; STP — OpenLMS{% endblock %}
 {% block page_title %}Topology &amp; Spanning Tree{% endblock %}
 {% block page_actions %}
   <a class="btn" href="/topology">Refresh</a>
   <button class="btn btn-primary" data-topo="collect" id="collect-all-btn">Collect All Devices</button>
-  <a class="btn" href="/api/topology/graph" target="_blank">Graph JSON</a>
 {% endblock %}
 {% block content %}
-<style>
-  .topo-graph { background: var(--graph-canvas); border: 1px solid var(--border); border-radius: var(--radius-md); height: 600px; padding: 0; overflow: hidden; position: relative; }
-  .topo-graph svg { width: 100%; height: 100%; display: block; }
-  .topo-graph text { fill: var(--graph-label); }
-  .topo-controls { position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; gap: var(--space-1); }
-  .topo-controls button { background: var(--surface-raised); border: 1px solid var(--border); color: var(--text-primary); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; font-size: var(--text-sm); transition: var(--transition-colors); }
-  .topo-controls button:hover { background: var(--accent-fill); color: var(--text-on-accent); border-color: var(--accent-fill); }
-  .topo-tooltip { position: absolute; background: var(--surface-tooltip); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; font-size: var(--text-sm); color: var(--text-primary); pointer-events: none; z-index: 20; display: none; box-shadow: var(--shadow-md); max-width: 260px; }
-  .topo-tooltip .tt-name { font-weight: var(--weight-bold); font-size: var(--text-md); margin-bottom: 2px; }
-  .topo-tooltip .tt-ip { color: var(--text-muted); font-family: var(--mono); font-size: var(--text-xs); }
-  .topo-tooltip .tt-role { color: var(--accent); font-size: var(--text-xs); margin-top: 2px; }
-  .topo-tooltip .tt-status { margin-top: 2px; }
-  .topo-legend { position: absolute; bottom: 8px; left: 8px; z-index: 10; display: flex; gap: 14px; font-size: var(--text-xs); color: var(--text-muted); background: var(--surface-tooltip); border: 1px solid var(--border); padding: 4px 10px; border-radius: var(--radius-sm); }
-  .topo-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
-  .topo-legend .leg-up::before { background: var(--graph-node-up); }
-  .topo-legend .leg-down::before { background: var(--graph-node-down); }
-  .topo-legend .leg-unknown::before { background: var(--graph-node-unknown); }
-</style>
-
-<section class="panel">
-  <h2>Layer-2 map (CDP)</h2>
-  <div id="topo-graph" class="topo-graph">
-    <div class="topo-controls">
-      <button data-topo="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
-      <button data-topo="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
-      <button data-topo="zoom-reset" title="Reset view" aria-label="Reset view">⌂</button>
-      <button data-topo="labels">Labels</button>
-    </div>
-    <div class="topo-tooltip" id="topo-tooltip"></div>
-    <div class="topo-legend">
-      <span class="leg-up">Up</span>
-      <span class="leg-down">Down</span>
-      <span class="leg-unknown">Unknown</span>
-    </div>
-  </div>
-  <p class="muted small">Drag nodes to rearrange. Scroll to zoom. Click a device for details.</p>
-</section>
-
 <div class="grid-2">
   <section class="panel">
     <h2>STP root table</h2>
@@ -111,14 +71,6 @@
 
 {% block scripts %}
 <script>
-/* Device names/IPs come from the network and are untrusted. Escape all
-   values rendered into the tooltip's innerHTML. */
-function escapeHtml(value) {
-  return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
-  });
-}
-
 async function collectAll() {
     const btn = document.getElementById('collect-all-btn');
     btn.disabled = true;
@@ -182,122 +134,5 @@ async function pollCollectionStatus(btn, csrfToken) {
         }
     }
 }
-</script>
-<script src="/static/vendor/d3.v7.min.js?v={{ app_revision }}"></script>
-<script>
-(function() {
-  var container = document.getElementById('topo-graph');
-  var tooltip = document.getElementById('topo-tooltip');
-  var W = container.clientWidth || 960;
-  var H = container.clientHeight || 600;
-  var showLabels = true;
-  var simulation, svg, g, linkGroup, nodeGroup, labelGroup, zoomBehavior;
-
-  fetch('/api/topology/graph').then(function(r) { return r.json(); }).then(function(graph) {
-    if (!graph.nodes.length) {
-      container.innerHTML = '<span class="muted" style="display:flex;align-items:center;justify-content:center;height:100%">No devices yet.</span>';
-      return;
-    }
-
-    svg = d3.select('#topo-graph').append('svg').attr('width', W).attr('height', H);
-    g = svg.append('g');
-    linkGroup = g.append('g');
-    nodeGroup = g.append('g');
-    labelGroup = g.append('g');
-
-    zoomBehavior = d3.zoom()
-      .scaleExtent([0.05, 10])
-      .on('zoom', function(event) { g.attr('transform', event.transform); });
-    svg.call(zoomBehavior);
-
-    svg.call(zoomBehavior.transform, d3.zoomIdentity.translate(W/2, H/2).scale(0.5).translate(-W/2, -H/2));
-
-    var links = graph.links.map(function(l) {
-      return { source: l.source, target: l.target, source_port: l.source_port || '', target_port: l.target_port || '' };
-    });
-
-    var nodeCount = graph.nodes.length;
-    var chargeStrength = nodeCount > 100 ? -250 : (nodeCount > 30 ? -150 : -100);
-    var linkDistance = nodeCount > 100 ? 100 : 60;
-
-    simulation = d3.forceSimulation(graph.nodes)
-      .force('link', d3.forceLink(links).id(function(d) { return d.id; }).distance(linkDistance))
-      .force('charge', d3.forceManyBody().strength(chargeStrength))
-      .force('center', d3.forceCenter(W / 2, H / 2))
-      .force('collision', d3.forceCollide().radius(function(d) { return d.role === 'core' ? 14 : 10; }))
-      .force('x', d3.forceX(W / 2).strength(0.03))
-      .force('y', d3.forceY(H / 2).strength(0.03));
-
-    var link = linkGroup.selectAll('line').data(links).join('line')
-      .style('stroke', 'var(--graph-link)')
-      .attr('stroke-width', 1.5)
-      .style('stroke-opacity', 1);
-
-    var nodeRadius = function(d) {
-      if (d.role === 'core') return 10;
-      if (d.role === 'distribution') return 8;
-      return 6;
-    };
-
-    var node = nodeGroup.selectAll('circle').data(graph.nodes).join('circle')
-      .attr('r', nodeRadius)
-      .style('fill', function(d) { return d.status === 'up' ? 'var(--graph-node-up)' : (d.status === 'down' ? 'var(--graph-node-down)' : 'var(--graph-node-unknown)'); })
-      .attr('stroke', 'none')
-      .attr('cursor', 'grab')
-      .on('mouseover', function(event, d) {
-        tooltip.style.display = 'block';
-        tooltip.innerHTML = '<div class="tt-name">' + escapeHtml(d.name) + '</div>' +
-          '<div class="tt-ip">' + escapeHtml(d.ip) + '</div>' +
-          '<div class="tt-role">' + escapeHtml(d.role || 'device') + '</div>' +
-          '<div class="tt-status">Status: <strong>' + escapeHtml(d.status) + '</strong></div>';
-      })
-      .on('mousemove', function(event) {
-        var rect = container.getBoundingClientRect();
-        var tx = event.clientX - rect.left + 15;
-        var ty = event.clientY - rect.top - 10;
-        if (tx + 200 > W) tx = tx - 220;
-        tooltip.style.left = tx + 'px';
-        tooltip.style.top = ty + 'px';
-      })
-      .on('mouseout', function() { tooltip.style.display = 'none'; })
-      .call(d3.drag()
-        .on('start', function(event, d) {
-          if (!event.active) simulation.alphaTarget(0.3).restart();
-          d.fx = d.x; d.fy = d.y;
-        })
-        .on('drag', function(event, d) { d.fx = event.x; d.fy = event.y; })
-        .on('end', function(event, d) {
-          if (!event.active) simulation.alphaTarget(0);
-          d.fx = null; d.fy = null;
-        })
-      );
-
-    var labelFontSize = nodeCount > 100 ? 7 : (nodeCount > 30 ? 9 : 11);
-    var label = labelGroup.selectAll('text').data(graph.nodes).join('text')
-      .text(function(d) { return d.name; })
-      .attr('fill', 'var(--graph-label)')
-      .attr('font-size', labelFontSize)
-      .attr('text-anchor', 'middle')
-      .attr('dy', function(d) { return nodeRadius(d) + 14; })
-      .attr('pointer-events', 'none');
-
-    simulation.on('tick', function() {
-      link.attr('x1', function(d) { return d.source.x; }).attr('y1', function(d) { return d.source.y; })
-          .attr('x2', function(d) { return d.target.x; }).attr('y2', function(d) { return d.target.y; });
-      node.attr('cx', function(d) { return d.x; }).attr('cy', function(d) { return d.y; });
-      label.attr('x', function(d) { return d.x; }).attr('y', function(d) { return d.y; });
-    });
-
-    window.topoZoomIn = function() { svg.transition().duration(300).call(zoomBehavior.scaleBy, 1.5); };
-    window.topoZoomOut = function() { svg.transition().duration(300).call(zoomBehavior.scaleBy, 0.67); };
-    window.topoZoomReset = function() { svg.transition().duration(500).call(zoomBehavior.transform, d3.zoomIdentity.translate(W/2, H/2).scale(0.5).translate(-W/2, -H/2)); };
-    window.topoToggleLabels = function() {
-      showLabels = !showLabels;
-      labelGroup.style('display', showLabels ? null : 'none');
-    };
-  }).catch(function() {
-    container.innerHTML = '<span class="muted" style="display:flex;align-items:center;justify-content:center;height:100%">Graph unavailable (API error).</span>';
-  });
-})();
 </script>
 {% endblock %}

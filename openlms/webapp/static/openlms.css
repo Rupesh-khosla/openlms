@@ -319,7 +319,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .alert-error { background: var(--tint-crit-bg); color: var(--crit-text); border: 1px solid var(--tint-crit-bd); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
 .alert-ok { background: var(--tint-ok-bg); color: var(--ok-text); border: 1px solid var(--tint-ok-bd); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
 .text-error { color: var(--crit-text); }
-.topo-graph { background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); height: 600px; padding: 0; overflow: hidden; position: relative; }
 
 /* --- code & diff --- */
 pre.code, pre.diff {
@@ -524,7 +523,6 @@ main.content pre { max-width: 100%; overflow-x: auto; }
   .content { padding: 60px 14px 40px; }
   .page-head h1 { font-size: 19px; }
   .tiles { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-  .topo-graph { height: 70vh; }
   .login-card { width: min(380px, calc(100vw - 24px)); padding: 26px 20px; }
 }
 
@@ -687,7 +685,6 @@ img, svg { max-width: 100%; }
   min-height: 100vh; min-height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.topo-graph { max-width: 100%; }
 .rca-timeline-row .rca-ts { width: auto; max-width: 150px; }
 
 /* --- tablet touch (769–1024, coarse pointer): no hover — keep rail expanded --- */
@@ -779,7 +776,6 @@ img, svg { max-width: 100%; }
   .toolbar .chip { padding: 6px 10px; font-size: 11px; }
   .sev-badge { min-width: 26px; padding: 1px 6px; }
   .login-card { width: min(380px, calc(100vw - 16px)); padding: 18px 14px; }
-  .topo-graph { height: 55vh; }
   .badge { font-size: 10px; padding: 1px 6px; }
   .mono { font-size: 11px; }
   .empty-state { padding: 24px 10px; }

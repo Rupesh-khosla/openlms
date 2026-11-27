@@ -570,9 +570,7 @@
     // Topology toolbar
     var topo = el.closest("[data-topo]");
     if (topo) {
-      var topoMap = { "collect": "collectAll", "zoom-in": "topoZoomIn", "zoom-out": "topoZoomOut",
-                      "zoom-reset": "topoZoomReset", "labels": "topoToggleLabels" };
-      var topoFn = window[topoMap[topo.getAttribute("data-topo")] || ""];
+      var topoFn = window[{ "collect": "collectAll" }[topo.getAttribute("data-topo")] || ""];
       if (typeof topoFn === "function") topoFn();
       return;
     }

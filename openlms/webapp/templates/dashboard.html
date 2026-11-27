@@ -19,8 +19,9 @@ html,body{overflow:hidden;height:100%}
 .noc-board button{font:inherit;color:inherit;cursor:pointer}
 .noc-board #hd{flex:none;display:flex;align-items:center;gap:10px;padding:3px 10px;position:relative;z-index:6;background:transparent}
 .noc-board #hd #clk{font-size:11px;color:var(--mut);white-space:nowrap;margin-left:auto}
-.noc-board #hd #pl,.noc-board #hd #fs{background:var(--surface-raised);border:1px solid var(--ln);border-radius:var(--radius-xs);width:27px;height:23px;font-size:13px;line-height:1;padding:0}
-.noc-board #hd #pl:hover,.noc-board #hd #fs:hover{border-color:var(--accent);color:var(--accent)}
+.noc-board #hd #pl,.noc-board #hd #fs,.noc-board #hd #mp{background:var(--surface-raised);border:1px solid var(--ln);border-radius:var(--radius-xs);width:27px;height:23px;font-size:13px;line-height:1;padding:0}
+.noc-board #hd #pl:hover,.noc-board #hd #fs:hover,.noc-board #hd #mp:hover{border-color:var(--accent);color:var(--accent)}
+.noc-board #hd #mp{width:auto;padding:0 8px;font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
 .noc-board #gd{position:relative;flex:1;min-height:0;margin:3px 8px 8px}
 .noc-board .w{position:absolute;background:var(--pn);border:1px solid var(--ln);border-radius:var(--radius-lg);box-shadow:var(--shadow-panel);padding:8px 10px;overflow:hidden;container-type:size;cursor:move;transition:left .15s,top .15s,width .12s,height .12s}
 .noc-board .w.drag{transition:none;background:var(--surface-selected);z-index:5}
@@ -96,6 +97,38 @@ html,body{overflow:hidden;height:100%}
 .noc-board .dr.on{transform:none}
 .noc-board #dl{top:0;width:67%;z-index:21;border:2px solid var(--accent);border-right:0;display:flex;flex-direction:column}
 .noc-board #dt{top:0;width:30%;min-width:340px;z-index:15;border-left:1px solid var(--border-subtle)}
+/* Layer-2 map pop-out: a native dialog gives focus trapping, Escape and a
+   top-layer backdrop without a custom overlay. */
+.noc-board .map-dialog{width:min(1180px,96vw);height:min(820px,92vh);max-width:none;max-height:none;margin:auto;padding:0;border:1px solid var(--border-strong);border-radius:var(--radius-lg);background:var(--surface-panel);color:var(--text-primary);box-shadow:var(--shadow-lg);overflow:hidden}
+.noc-board .map-dialog[open]{display:flex;flex-direction:column}
+.noc-board .map-dialog::backdrop{background:var(--surface-scrim);backdrop-filter:blur(3px)}
+.noc-board .map-head{flex:none;display:flex;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid var(--border-subtle)}
+.noc-board .map-head h2{margin:0;font-size:11.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+.noc-board .map-head h2 span{margin-left:6px;font-weight:500;color:var(--text-secondary);font-size:10px}
+.noc-board .map-tools{display:flex;align-items:center;gap:4px;margin-left:auto}
+.noc-board .map-tools button{background:var(--surface-raised);border:1px solid var(--border-subtle);border-radius:var(--radius-xs);min-width:24px;height:23px;padding:0 7px;font-size:11px;line-height:1;color:var(--text-primary)}
+.noc-board .map-tools button:hover{border-color:var(--accent);color:var(--accent)}
+.noc-board .map-tools button[aria-pressed="false"]{color:var(--text-muted)}
+.noc-board .map-tools .map-close{border-color:transparent;background:transparent;font-size:14px}
+.noc-board .map-body{position:relative;flex:1;min-height:0;background:var(--graph-canvas);overflow:hidden}
+.noc-board .map-body svg{display:block;width:100%;height:100%}
+.noc-board .map-body text{fill:var(--graph-label)}
+.noc-board .map-state{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;padding:20px;text-align:center;color:var(--text-secondary);font-size:12px}
+.noc-board .map-state[hidden]{display:none}
+.noc-board .map-state p{margin:0;max-width:52ch}
+.noc-board #map-status.err{color:var(--status-down-text)}
+.noc-board .map-retry{background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-xs);color:var(--text-primary);padding:4px 12px;font-size:11px}
+.noc-board .map-retry:hover{border-color:var(--accent);color:var(--accent)}
+.noc-board .map-tooltip{position:absolute;z-index:2;max-width:260px;padding:8px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface-tooltip);color:var(--text-primary);box-shadow:var(--shadow-md);pointer-events:none;font-size:11px}
+.noc-board .map-tooltip .tt-name{font-weight:600;font-size:12px;margin-bottom:2px}
+.noc-board .map-tooltip .tt-ip{font-family:var(--mono);font-size:10px;color:var(--text-secondary)}
+.noc-board .map-tooltip .tt-role{font-size:10px;color:var(--accent);margin-top:2px}
+.noc-board .map-tooltip .tt-status{margin-top:2px}
+.noc-board .map-legend{position:absolute;left:8px;bottom:8px;z-index:2;display:flex;gap:14px;padding:4px 10px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm);background:var(--surface-tooltip);font-size:10px;color:var(--text-secondary);pointer-events:none}
+.noc-board .map-legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle;background:currentColor}
+.noc-board .map-legend .lg-up::before{background:var(--graph-node-up)}
+.noc-board .map-legend .lg-down::before{background:var(--graph-node-down)}
+.noc-board .map-legend .lg-unknown::before{background:var(--graph-node-unknown)}
 .noc-board .lh{display:flex;align-items:center;gap:8px;padding:6px 8px}
 .noc-board .lh input{width:160px;background:transparent;border:1px solid var(--border-strong);border-radius:var(--radius-xs);color:var(--tx);padding:5px 8px;font:inherit;-webkit-user-select:text;user-select:text}
 .noc-board .lh .sp{flex:1}
@@ -161,6 +194,9 @@ html,body{overflow:hidden;height:100%}
   .noc-board #dl table{font-size:9px}
   .noc-board #dl th,.noc-board #dl td{padding:5px 6px}
   .noc-board .tabs{gap:10px}
+  .noc-board .map-dialog{width:100vw;height:100vh;height:100dvh;border:0;border-radius:0}
+  .noc-board .map-head h2 span{display:none}
+  .noc-board .map-tools button{padding:0 6px}
   /* 12-col absolute grid is unreadable at phone widths — stack widgets instead */
   .noc-board #gd{position:static;flex:none;display:flex;flex-direction:column;gap:8px;padding:0 8px 8px;min-height:0}
   .noc-board .w{position:static!important;width:100%!important;height:auto!important;container-type:normal;min-height:0;flex:0 0 auto}
@@ -179,6 +215,7 @@ html,body{overflow:hidden;height:100%}
   <div id="hd">
     <div id="ds" role="status" aria-live="polite"></div>
     <span id="clk">--:--:--</span>
+    <button id="mp" title="Layer-2 map" aria-label="Open Layer-2 map" aria-haspopup="dialog" aria-controls="map-modal">Map</button>
     <button id="fs" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
     <button id="pl" title="Reset widget layout" aria-label="Reset widget layout">⟳</button>
   </div>
@@ -191,6 +228,30 @@ html,body{overflow:hidden;height:100%}
   </aside>
   <aside class="dr" id="dt" aria-label="Device details"></aside>
   <div id="tp"></div>
+  <dialog id="map-modal" class="map-dialog" aria-labelledby="map-title" data-d3-src="/static/vendor/d3.v7.min.js?v={{ app_revision }}">
+    <div class="map-head">
+      <h2 id="map-title">Layer-2 map <span>CDP neighbours</span></h2>
+      <div class="map-tools">
+        <button type="button" data-map-action="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" data-map-action="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+        <button type="button" data-map-action="zoom-reset" title="Reset view" aria-label="Reset view">⌂</button>
+        <button type="button" data-map-action="labels" aria-pressed="true">Labels</button>
+        <button type="button" class="map-close" data-map-action="close" title="Close map" aria-label="Close map" autofocus>✕</button>
+      </div>
+    </div>
+    <div class="map-body" id="map-body" aria-busy="false">
+      <div class="map-state" id="map-state">
+        <p id="map-status" role="status" aria-live="polite">Loading Layer-2 map…</p>
+        <button type="button" class="map-retry" id="map-retry" data-map-action="retry" hidden>Retry</button>
+      </div>
+      <div class="map-tooltip" id="map-tooltip" aria-hidden="true" hidden></div>
+      <div class="map-legend">
+        <span class="lg-up">Up</span>
+        <span class="lg-down">Down</span>
+        <span class="lg-unknown">Unknown</span>
+      </div>
+    </div>
+  </dialog>
 </div>
 
 <script type="application/json" id="noc-data">{{ board | tojson }}</script>
@@ -738,4 +799,7 @@ html,body{overflow:hidden;height:100%}
   build();
 })();
 </script>
+{% endblock %}
+{% block scripts %}
+<script src="/static/topology-map.js?v={{ app_revision }}"></script>
 {% endblock %}
