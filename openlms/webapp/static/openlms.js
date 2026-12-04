@@ -762,11 +762,6 @@
           }
         }
 
-        // --- Topology events --- //
-        if (data.type === "topology") {
-          if (_path === "/topology") updateTopologyPage(data);
-        }
-
         // --- Tracking events --- //
         if (data.type === "tracking") {
           if (_path === "/tracking") updateTrackingPage(data);
@@ -868,11 +863,6 @@
     if (empty && empty.closest("tr")) empty.closest("tr").remove();
     tbody.insertBefore(tr, tbody.firstChild);
     while (tbody.children.length > 100) tbody.removeChild(tbody.lastChild);
-  }
-
-  function updateTopologyPage(data) {
-    // Show a toast notification for topology changes
-    _showToast("Topology updated: " + data.stp_count + " STP, " + data.neighbor_count + " neighbors");
   }
 
   function updateTrackingPage(data) {

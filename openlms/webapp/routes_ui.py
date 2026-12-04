@@ -5,10 +5,13 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from collections import defaultdict
+from datetime import timedelta
 import hashlib
 import logging
 import time
 from pathlib import Path
+
+from sqlalchemy import func
 
 from .. import config
 from ..db import (
@@ -556,38 +559,177 @@ def _stp_age(dt, now):
     return f"{int(secs // 86400)}d ago", stale
 
 
+def _stp_vlan_summary(stp_rows, now, mac_names, last_changes):
+    """Collapse per-device STP readings into one row per VLAN.
+
+    ``primary`` is the root MAC the most devices report (ties break on MAC,
+    so the page is deterministic). A VLAN with several roots is a real
+    Layer-2 island split, not an error — ``other_roots`` keeps that visible
+    instead of hiding it behind a single fake winner.
+    """
+    by_vlan = defaultdict(list)
+    for row in stp_rows:
+        by_vlan[row.vlan].append(row)
+
+    out = []
+    for vlan in sorted(by_vlan):
+        rows = by_vlan[vlan]
+        root_counts: dict[str, int] = {}
+        raw_mac: dict[str, str] = {}
+        stale = 0
+        newest = None
+        for s in rows:
+            if s.updated_at and (newest is None or s.updated_at > newest):
+                newest = s.updated_at
+            if _stp_age(s.updated_at, now)[1]:
+                stale += 1
+            if s.root_mac:
+                key = topology._norm_mac(s.root_mac)
+                root_counts[key] = root_counts.get(key, 0) + 1
+                raw_mac.setdefault(key, s.root_mac)
+
+        reported = sum(root_counts.values())
+        primary = None
+        if root_counts:
+            key, count = min(root_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            primary = {"mac": raw_mac[key], "name": mac_names.get(key), "count": count}
+        updated_age, _ = _stp_age(newest, now)
+        out.append({
+            "vlan": vlan,
+            "device_count": len(rows),
+            "reported_roots": reported,
+            "primary": primary,
+            "other_roots": max(len(root_counts) - 1, 0),
+            "stale_count": stale,
+            "updated_age": updated_age,
+            "last_change": last_changes.get(vlan),
+        })
+    return out
+
+
+def _stp_vlan_detail(stp_rows, vlan, now, device_names, mac_names):
+    """Per-device readings for one VLAN, grouped by the root they report."""
+    rows = [s for s in stp_rows if s.vlan == vlan]
+    if not rows:
+        return None
+
+    grouped: dict[str, list] = {}
+    for s in rows:
+        key = topology._norm_mac(s.root_mac) if s.root_mac else ""
+        grouped.setdefault(key, []).append(s)
+
+    groups = []
+    for key, members in grouped.items():
+        stale = 0
+        devices = []
+        for s in members:
+            age, is_stale = _stp_age(s.updated_at, now)
+            if is_stale:
+                stale += 1
+            devices.append({
+                "device": device_names.get(s.device_id, "?"),
+                "device_id": s.device_id,
+                "root_cost": s.root_cost,
+                "root_port": s.root_port,
+                "local_priority": s.local_priority,
+                "topology_changes": s.topology_changes,
+                "is_root": s.is_root,
+                "updated_age": age,
+                "stale": is_stale,
+            })
+        devices.sort(key=lambda d: (0 if d["is_root"] else 1, d["device"].lower()))
+        groups.append({
+            "mac": members[0].root_mac if key else None,
+            "name": mac_names.get(key) if key else None,
+            "count": len(members),
+            "stale_count": stale,
+            "rows": devices,
+        })
+
+    groups.sort(key=lambda g: (-g["count"], g["mac"] or ""))
+    return {
+        "vlan": vlan,
+        "device_count": len(rows),
+        "root_count": sum(1 for g in groups if g["mac"]),
+        "stale_count": sum(g["stale_count"] for g in groups),
+        "groups": groups,
+    }
+
+
 @router.get("/topology", response_class=HTMLResponse)
-def topology_page(request: Request):
+def topology_page(request: Request, vlan: str = "", changes: str = ""):
     user = login_required(request)
+    selected_vlan = None
+    if vlan:
+        try:
+            selected_vlan = int(vlan)
+        except (TypeError, ValueError):
+            return RedirectResponse("/topology", status_code=303)
+        if not 0 < selected_vlan <= 4094:
+            return RedirectResponse("/topology", status_code=303)
+    show_all_changes = changes == "all"
+
     with SessionLocal() as session:
-        events = (session.query(TopologyEvent)
-                  .order_by(TopologyEvent.occurred_at.desc()).limit(100).all())
-        stp_rows = (session.query(StpInstance).all())
         device_names = {d.id: d.name for d in session.query(Device.id, Device.name)}
+        device_total = session.query(func.count(Device.id)).scalar() or 0
+        now = utcnow()
+        stp_rows = session.query(StpInstance).all()
+
+        last_change_rows = (
+            session.query(TopologyEvent.vlan, func.max(TopologyEvent.occurred_at))
+            .filter(TopologyEvent.kind == "stp_root_change")
+            .group_by(TopologyEvent.vlan)
+        )
+        last_changes = {v: ts for v, ts in last_change_rows if v is not None}
+
+        change_query = session.query(TopologyEvent).filter(
+            TopologyEvent.kind == "stp_root_change")
+        changes_total = change_query.count()
+        change_limit = 500 if show_all_changes else 120
+        change_events = (change_query
+                         .order_by(TopologyEvent.occurred_at.desc(),
+                                   TopologyEvent.id.desc())
+                         .limit(change_limit).all())
         # Resolve current roots + only the MACs referenced by these events;
         # never scan the full STP history on a page render.
         mac_names = topology.root_mac_names(
-            session, device_names, macs=topology.event_macs(events))
-        now = utcnow()
-        stp = []
-        for s in stp_rows:
-            updated_age, stale = _stp_age(s.updated_at, now)
-            stp.append({
-                "device": device_names.get(s.device_id, "?"), "device_id": s.device_id,
-                "vlan": s.vlan, "root_mac": s.root_mac,
-                "root_name": mac_names.get(topology._norm_mac(s.root_mac)) if s.root_mac else None,
-                "root_priority": s.root_priority, "root_cost": s.root_cost,
-                "local_priority": s.local_priority, "is_root": s.is_root,
-                "root_port": s.root_port, "topology_changes": s.topology_changes,
-                "updated_age": updated_age, "stale": stale,
-            })
-        # VLAN order, roots first inside each VLAN, then root MAC / device
-        stp.sort(key=lambda r: (r["vlan"], 0 if r["is_root"] else 1,
-                                r["root_mac"] or "", r["device"]))
-        return render(request, "topology.html",
-                      {"events": topology.describe_events(
-                          session, events, device_names, mac_names),
-                       "stp": stp}, user)
+            session, device_names, macs=topology.event_macs(change_events))
+
+        vlan_rows = _stp_vlan_summary(stp_rows, now, mac_names, last_changes)
+        detail = (_stp_vlan_detail(stp_rows, selected_vlan, now,
+                                   device_names, mac_names)
+                  if selected_vlan is not None else None)
+        change_groups = topology.describe_events(
+            session, change_events, device_names, mac_names)
+        visible_changes = change_groups if show_all_changes else change_groups[:8]
+
+        stale_devices = {
+            s.device_id for s in stp_rows if _stp_age(s.updated_at, now)[1]
+        }
+        summary = {
+            "vlan_count": len(vlan_rows),
+            "device_total": device_total,
+            "devices_reporting": len({s.device_id for s in stp_rows}),
+            "stale_devices": len(stale_devices),
+            "root_changes_7d": change_query.filter(
+                TopologyEvent.occurred_at >= now - timedelta(days=7)).count(),
+            "split_vlans": sum(1 for r in vlan_rows if r["other_roots"]),
+        }
+        return render(request, "topology.html", {
+            "summary": summary,
+            "vlan_rows": vlan_rows,
+            "selected_vlan": selected_vlan,
+            "detail": detail,
+            "changes": visible_changes,
+            "changes_total": changes_total,
+            "has_more_changes": (
+                not show_all_changes
+                and (len(change_groups) > 8 or changes_total > len(change_events))
+            ),
+            "show_all_changes": show_all_changes,
+            "changes_truncated": show_all_changes and changes_total > len(change_events),
+            "change_limit": change_limit,
+        }, user)
 
 
 # --------------------------------------------------------------------------- #

@@ -1,72 +1,326 @@
 {% extends "base.html" %}
 {% set nav = "topology" %}
-{# The STP table can run to hundreds of rows; a 30s full-page fetch +
-   innerHTML swap is wasteful. Operators refresh or re-collect explicitly. #}
+{# The summary is cheap, but collection status and drill-down are deliberate:
+   a 30s full-page fetch + innerHTML swap would fight the operator's VLAN
+   selection. Operators refresh or re-collect explicitly. #}
 {% block soft_refresh %}off{% endblock %}
-{% block title %}Topology &amp; STP — OpenLMS{% endblock %}
-{% block page_title %}Topology &amp; Spanning Tree{% endblock %}
+{% block title %}Spanning tree — OpenLMS{% endblock %}
+{% block page_title %}Spanning tree{% endblock %}
 {% block page_actions %}
   <a class="btn" href="/topology">Refresh</a>
   <button class="btn btn-primary" data-topo="collect" id="collect-all-btn">Collect All Devices</button>
 {% endblock %}
 {% block content %}
-<div class="grid-2">
-  <section class="panel">
-    <h2>STP root table</h2>
-    {% if stp %}
-    <table><caption class="sr-only">STP status</caption>
-      <thead><tr><th>Device</th><th>VLAN</th><th>Root bridge</th><th>Root prio</th><th>Root cost</th><th>Root port</th><th>Local prio</th><th>Root</th><th>Updated</th><th>TCs</th></tr></thead>
-      <tbody>
-      {% for s in stp %}
+<style>
+  .stp-lede {
+    margin: 0 0 var(--space-5); max-width: 82ch;
+    color: var(--text-muted); font-size: var(--text-md); line-height: var(--leading-relaxed);
+  }
+  .stp-sub { margin: -6px 0 var(--space-4); max-width: 90ch; }
+  .stp-callout {
+    display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap;
+    margin: 0 0 var(--space-4); padding: 8px 12px;
+    background: var(--tint-info-bg); border: 1px solid var(--tint-info-bd);
+    border-radius: var(--radius-md); color: var(--text);
+    font-size: var(--text-sm);
+  }
+  .stp-table-scroll { overflow-x: auto; }
+  .stp-table-scroll:focus-visible {
+    outline: 2px solid var(--focus-ring); outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+  .stp-table-scroll table { min-width: 720px; }
+  .stp-vlan-link {
+    display: inline-flex; align-items: center; min-height: 24px; min-width: 44px;
+    font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold);
+  }
+  .stp-root { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .stp-root-name { font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+  .stp-root-mac {
+    color: var(--text-muted); font-family: var(--mono);
+    font-size: var(--text-xs); overflow-wrap: anywhere;
+  }
+  .stp-extra { display: inline-block; margin-top: 3px; color: var(--text-muted); font-size: var(--text-sm); }
+  .stp-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stp-fresh { white-space: nowrap; }
+  .stp-stale-note { color: var(--warn); white-space: nowrap; }
+  .stp-row-selected { background: var(--surface-selected); }
+  .stp-row-selected:hover { background: var(--surface-selected); }
+  .stp-detail:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .stp-detail-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3);
+  }
+  .stp-detail-head h2 { margin-bottom: 2px; }
+  .stp-root-group {
+    margin-top: var(--space-3); border: 1px solid var(--border);
+    border-radius: var(--radius-md); background: var(--bg-sunken);
+    overflow: hidden;
+  }
+  .stp-root-group > summary {
+    display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+    padding: 10px var(--space-3); cursor: pointer; list-style: none;
+  }
+  .stp-root-group > summary::-webkit-details-marker { display: none; }
+  .stp-root-group > summary:hover { background: var(--surface-hover); }
+  .stp-root-group > summary:focus-visible {
+    outline: 2px solid var(--focus-ring); outline-offset: -2px;
+  }
+  .stp-root-group[open] > summary { border-bottom: 1px solid var(--border); }
+  .stp-chevron {
+    color: var(--text-muted); font-size: 16px; line-height: 1;
+    transition: transform var(--duration-fast) var(--ease-standard);
+  }
+  .stp-root-group[open] .stp-chevron { transform: rotate(90deg); }
+  .stp-group-title { font-weight: var(--weight-semibold); }
+  .stp-root-group .stp-table-scroll { padding: 0 var(--space-3) var(--space-3); }
+  .stp-root-group table { margin-top: var(--space-2); }
+  .stp-detail .stp-table-scroll a,
+  .stp-timeline a { text-decoration: underline; text-underline-offset: 2px; }
+  .stp-more { margin: var(--space-3) 0 0; }
+  .stp-scroll-hint { display: none; }
+  .stp-panel-head {
+    display: flex; align-items: center; gap: var(--space-2);
+    flex-wrap: wrap; margin-bottom: var(--space-2);
+  }
+  .stp-panel-head h2 { margin-bottom: 0; }
+  .stp-timeline li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+  .stp-timeline .stp-event-title { font-weight: var(--weight-medium); }
+  .stp-timeline .stp-time { color: var(--text-muted); font-size: var(--text-sm); }
+  @media (max-width: 640px) {
+    .content { padding-left: var(--space-4); padding-right: var(--space-4); }
+    .stp-table-scroll table { min-width: 640px; }
+    .stp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stp-scroll-hint {
+      display: block; margin: -4px 0 0;
+      color: var(--text-muted); font-size: var(--text-sm);
+    }
+  }
+</style>
+
+<p class="stp-lede">
+  Spanning tree keeps each VLAN loop-free by electing a root bridge. This view shows
+  who leads each VLAN, how much of the fleet agrees, and when the root last moved.
+  Select a VLAN to inspect its per-device readings.
+</p>
+
+<div class="tiles stp-tiles">
+  <div class="tile">
+    <div class="tile-value">{{ summary.vlan_count }}</div>
+    <div class="tile-label">VLANs observed</div>
+  </div>
+  <div class="tile">
+    <div class="tile-value">{{ summary.devices_reporting }}</div>
+    <div class="tile-label">Devices reporting STP{% if summary.device_total %} (of {{ summary.device_total }}){% endif %}</div>
+  </div>
+  <div class="tile{% if summary.stale_devices %} tile-warning{% endif %}">
+    <div class="tile-value">{{ summary.stale_devices }}</div>
+    <div class="tile-label">Devices with stale readings (&gt;24h)</div>
+  </div>
+  <div class="tile">
+    <div class="tile-value">{{ summary.root_changes_7d }}</div>
+    <div class="tile-label">Root changes · last 7 days</div>
+  </div>
+</div>
+
+<section class="panel" aria-labelledby="stp-table-title">
+  <h2 id="stp-table-title">Root bridges by VLAN</h2>
+  <p class="muted small stp-sub">
+    One row per VLAN. “Seen by” counts devices reporting the primary root, out of
+    devices that reported a root for that VLAN.
+  </p>
+  {% if summary.split_vlans %}
+  <p class="stp-callout">
+    <span class="badge badge-info">Multiple roots</span>
+    <span>{{ summary.split_vlans }} VLAN{{ '' if summary.split_vlans == 1 else 's' }} report{{ 's' if summary.split_vlans == 1 else '' }} more than one root.
+      Separate Layer-2 islands are expected; select a VLAN to see each island.</span>
+  </p>
+  {% endif %}
+
+  {% if vlan_rows %}
+  <p class="stp-scroll-hint">Swipe or scroll the table sideways for freshness and last change.</p>
+  <div class="stp-table-scroll" role="region" aria-labelledby="stp-table-title" tabindex="0">
+    <table>
+      <caption class="sr-only">Root bridge summary by VLAN</caption>
+      <thead>
         <tr>
-          <td>{{ s.device }}</td>
-          <td>{{ s.vlan }}</td>
-          <td>{% if s.root_name %}{{ s.root_name }} {% endif %}<span class="mono">{{ s.root_mac or '—' }}</span></td>
-          <td>{{ s.root_priority if s.root_priority is not none else '—' }}</td>
-          <td>{{ s.root_cost if s.root_cost is not none else '—' }}</td>
-          <td class="mono">{{ s.root_port or '—' }}</td>
-          <td>{{ s.local_priority if s.local_priority is not none else '—' }}</td>
-          <td>{{ '✔ root' if s.is_root else '' }}</td>
-          <td>{% if s.stale %}⚠ {% endif %}{{ s.updated_age }}</td>
-          <td>{{ s.topology_changes }}</td>
+          <th scope="col">VLAN</th>
+          <th scope="col">Primary root</th>
+          <th scope="col">Seen by</th>
+          <th scope="col">Freshness</th>
+          <th scope="col">Last root change</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in vlan_rows %}
+        <tr{% if selected_vlan == r.vlan %} class="stp-row-selected"{% endif %}>
+          <td>
+            <a class="stp-vlan-link"
+               href="/topology?vlan={{ r.vlan }}{% if show_all_changes %}&amp;changes=all{% endif %}#vlan-detail"
+               aria-label="Inspect VLAN {{ r.vlan }}">{{ r.vlan }}</a>
+          </td>
+          <td>
+            {% if r.primary %}
+            <div class="stp-root">
+              <span class="stp-root-name">{{ r.primary.name or 'Unknown device' }}</span>
+              <span class="stp-root-mac">{{ r.primary.mac }}</span>
+            </div>
+            {% if r.other_roots %}
+            <span class="stp-extra">+{{ r.other_roots }} other root{{ '' if r.other_roots == 1 else 's' }}</span>
+            {% endif %}
+            {% else %}
+            <span class="muted">No root reported</span>
+            {% endif %}
+          </td>
+          <td class="stp-num">
+            {% if r.primary %}{{ r.primary.count }} / {{ r.reported_roots }}{% else %}—{% endif %}
+          </td>
+          <td class="stp-fresh">
+            {{ r.updated_age }}{% if r.stale_count %} · <span class="stp-stale-note">{{ r.stale_count }} stale</span>{% endif %}
+          </td>
+          <td>
+            {% if r.last_change %}
+              {{ r.last_change | utc_to_local('%d %b %H:%M') }}
+            {% else %}
+              <span class="muted">None recorded</span>
+            {% endif %}
+          </td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
-    {% else %}<p class="muted">No STP data collected yet. Use Topology → Collect or the STP job.</p>{% endif %}
-  </section>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-title">No STP data collected yet</div>
+    <div class="empty-hint">Use “Collect All Devices” or wait for the topology job to run.</div>
+  </div>
+  {% endif %}
+</section>
 
-  <section class="panel">
-    <h2>Change timeline</h2>
-    {% if events %}
-    <ul class="timeline">
-      {% for e in events %}
-      <li>
-        <span class="badge badge-{{ e.severity }}">{{ e.kind_label }}</span>
-        {% if e.group %}
-        <strong>{{ e.group_summary }}</strong>
-        <details class="rca-details">
-          <summary>{{ e.count }} events — show detail</summary>
-          <ul>
-            {% for m in e.members %}
-            <li>{{ m.short }}</li>
-            {% endfor %}
-          </ul>
-        </details>
-        {% else %}
-        {{ e.short }}
-        {% if e.detail %}<details class="rca-details"><summary>detail</summary>{{ e.detail }}</details>{% endif %}
-        {% endif %}
-        <span class="muted">
-          {{ e.occurred_at | utc_to_local('%m-%d %H:%M:%S') }}
-          {%- if e.device %} · observed on <a href="/devices/{{ e.device_id }}">{{ e.device }}</a>{% endif %}
+{% if selected_vlan is not none %}
+<section class="panel stp-detail" id="vlan-detail" tabindex="-1" aria-labelledby="vlan-detail-title">
+  <div class="stp-detail-head">
+    <div>
+      <h2 id="vlan-detail-title">VLAN {{ selected_vlan }}</h2>
+      {% if detail %}
+      <p class="muted small">
+        {{ detail.device_count }} device{{ '' if detail.device_count == 1 else 's' }} reported
+        {{ detail.root_count }} root bridge{{ '' if detail.root_count == 1 else 's' }}
+        {%- if detail.stale_count %} · <span class="badge badge-warning">{{ detail.stale_count }} stale</span>{% endif %}
+      </p>
+      {% else %}
+      <p class="muted small">No devices have reported STP for this VLAN.</p>
+      {% endif %}
+    </div>
+    <a class="btn" href="/topology{% if show_all_changes %}?changes=all{% endif %}#stp-table-title">All VLANs</a>
+  </div>
+
+  {% if detail %}
+    {% for g in detail.groups %}
+    <details class="stp-root-group"{% if loop.first %} open{% endif %}>
+      <summary>
+        <span class="stp-chevron" aria-hidden="true">›</span>
+        <span class="stp-group-title">
+          {% if g.name %}{{ g.name }}{% elif g.mac %}{{ g.mac }}{% else %}No root reported{% endif %}
         </span>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}<p class="muted">No topology changes recorded.</p>{% endif %}
-  </section>
-</div>
+        {% if g.name and g.mac %}<span class="mono muted">{{ g.mac }}</span>{% endif %}
+        <span class="muted small">{{ g.count }} device{{ '' if g.count == 1 else 's' }}</span>
+        {% if g.stale_count %}<span class="badge badge-warning">{{ g.stale_count }} stale</span>{% endif %}
+      </summary>
+      <div class="stp-table-scroll" role="region"
+           aria-label="VLAN {{ selected_vlan }} devices reporting root {{ g.mac or 'unknown' }}">
+        <table>
+          <caption class="sr-only">VLAN {{ selected_vlan }} devices reporting root {{ g.mac or 'unknown' }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Device</th>
+              <th scope="col">Root cost</th>
+              <th scope="col">Root port</th>
+              <th scope="col">Local priority</th>
+              <th scope="col">TCs</th>
+              <th scope="col">Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for row in g.rows %}
+            <tr>
+              <td>
+                <a href="/devices/{{ row.device_id }}">{{ row.device }}</a>
+                {% if row.is_root %}<span class="badge badge-ok">✔ root</span>{% endif %}
+              </td>
+              <td>{{ row.root_cost if row.root_cost is not none else '—' }}</td>
+              <td class="mono">{{ row.root_port or '—' }}</td>
+              <td>{{ row.local_priority if row.local_priority is not none else '—' }}</td>
+              <td>{{ row.topology_changes }}</td>
+              <td>
+                {% if row.stale %}<span class="badge badge-warning">stale</span> {% endif %}
+                {{ row.updated_age }}
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endfor %}
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel" id="root-changes" aria-labelledby="root-changes-title">
+  <div class="stp-panel-head">
+    <h2 id="root-changes-title">Root changes</h2>
+    <span class="badge badge-critical">STP root change</span>
+  </div>
+  <p class="muted small stp-sub">
+    Recorded root elections and losses, newest first. Neighbor and link events are
+    not shown here — this panel is the STP root history, not the discovery feed.
+  </p>
+  {% if changes %}
+  <ul class="timeline stp-timeline">
+    {% for e in changes %}
+    <li>
+      {% if e.group %}
+      <strong>{{ e.group_summary }}</strong>
+      <details class="rca-details">
+        <summary>{{ e.count }} events — show detail</summary>
+        <ul>
+          {% for m in e.members %}
+          <li>{{ m.short }}</li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% else %}
+      <span class="stp-event-title">{{ e.short }}</span>
+      {% if e.detail %}<details class="rca-details"><summary>priority detail</summary>{{ e.detail }}</details>{% endif %}
+      {% endif %}
+      <span class="stp-time">
+        {{ e.occurred_at | utc_to_local('%d %b %H:%M:%S') }}
+        {%- if e.device %} · observed on <a href="/devices/{{ e.device_id }}">{{ e.device }}</a>{% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if has_more_changes %}
+  <p class="stp-more">
+    <a href="/topology?changes=all{% if selected_vlan is not none %}&amp;vlan={{ selected_vlan }}{% endif %}#root-changes">Show all {{ changes_total }} root changes</a>
+  </p>
+  {% elif show_all_changes %}
+  <p class="stp-more">
+    <a href="/topology{% if selected_vlan is not none %}?vlan={{ selected_vlan }}{% endif %}#root-changes">Show latest only</a>
+  </p>
+  {% endif %}
+  {% if changes_truncated %}
+  <p class="muted small">Showing the latest {{ change_limit }} of {{ changes_total }} root changes.</p>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-title">No root changes recorded</div>
+    <div class="empty-hint">No VLAN has changed root since STP collection started.</div>
+  </div>
+  {% endif %}
+</section>
 {% endblock %}
 
 {% block scripts %}
@@ -133,6 +387,13 @@ async function pollCollectionStatus(btn, csrfToken) {
             // Silently retry on network errors
         }
     }
+}
+
+// Drill-down is URL-addressable; move focus to the detail panel so keyboard
+// and screen-reader users land on the newly revealed content.
+if (location.hash === '#vlan-detail') {
+    var detail = document.getElementById('vlan-detail');
+    if (detail) { detail.focus({ preventScroll: true }); }
 }
 </script>
 {% endblock %}

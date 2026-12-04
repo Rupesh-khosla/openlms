@@ -297,11 +297,11 @@ def test_reconcile_keeps_consistent_seed_rows(seeded):
 # --- UI --------------------------------------------------------------------- #
 
 def test_topology_page_stp_table_columns(client, seeded):
-    r = client.get("/topology")
+    r = client.get("/topology?vlan=1")
     assert r.status_code == 200
     html = r.text
-    assert "Root bridge" in html
     assert "Root cost" in html
+    assert "Root port" in html
     assert "Updated" in html
     assert "✔ root" in html
     assert "0023.04ee.8801" in html
