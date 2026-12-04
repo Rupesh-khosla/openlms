@@ -228,29 +228,51 @@ def dashboard(request: Request):
 # devices
 # --------------------------------------------------------------------------- #
 
+DEVICE_PAGE_SIZES = (50, 100)
+
+
 @router.get("/devices", response_class=HTMLResponse)
-def devices_page(request: Request, sort: str = "name", order: str = "asc"):
+def devices_page(request: Request, sort: str = "name", order: str = "asc",
+                 page: int = 1, per_page: int = 50):
     user = login_required(request)
+    sort_columns = {
+        "name": Device.name,
+        "ip": Device.mgmt_ip,
+        "model": Device.model,
+        "version": Device.os_version,
+        "status": Device.status,
+        "source": Device.source,
+        "backup": Device.last_backup,
+    }
+    sort = sort if sort in sort_columns else "name"
+    order = "desc" if order == "desc" else "asc"
+    per_page = per_page if per_page in DEVICE_PAGE_SIZES else DEVICE_PAGE_SIZES[0]
+    page = max(page, 1)
+
     with SessionLocal() as session:
-        # Build sort column
-        sort_col = {
-            "name": Device.name,
-            "ip": Device.mgmt_ip,
-            "model": Device.model,
-            "version": Device.os_version,
-            "status": Device.status,
-            "source": Device.source,
-            "backup": Device.last_backup,
-        }.get(sort, Device.name)
-        
+        total = session.query(Device).count()
+        pages = max(1, (total + per_page - 1) // per_page)
+        page = min(page, pages)
+
+        sort_col = sort_columns[sort]
         if order == "desc":
             sort_col = sort_col.desc()
-        
-        devices = session.query(Device).order_by(sort_col).all()
-        creds = session.query(Credential).all()
+        # Device.id keeps equal sort keys stable across page boundaries.
+        devices = (
+            session.query(Device)
+            .order_by(sort_col, Device.id)
+            .offset((page - 1) * per_page)
+            .limit(per_page)
+            .all()
+        )
+        start = (page - 1) * per_page + 1 if total else 0
+        end = min(page * per_page, total)
         return render(request, "devices.html", {
-            "devices": devices, "credentials": creds,
+            "devices": devices,
             "current_sort": sort, "current_order": order,
+            "page": page, "pages": pages, "per_page": per_page,
+            "page_sizes": DEVICE_PAGE_SIZES, "total": total,
+            "range_start": start, "range_end": end,
         }, user)
 
 

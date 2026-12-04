@@ -521,6 +521,37 @@
     var el = e.target;
     if (!el || !el.closest) return;
 
+    // Generic native-dialog controls. Delegation survives the soft refresh,
+    // so page content can be swapped without re-binding handlers.
+    var opener = el.closest("[data-dialog-open]");
+    if (opener) {
+      var target = document.getElementById(opener.getAttribute("data-dialog-open"));
+      if (target && typeof target.showModal === "function") {
+        e.preventDefault();
+        target.showModal();
+        return;
+      }
+    }
+    var closer = el.closest("[data-dialog-close]");
+    if (closer) {
+      var owner = closer.closest("dialog");
+      if (owner) {
+        e.preventDefault();
+        owner.close();
+        return;
+      }
+    }
+    var backdrop = el.closest("dialog[data-backdrop-close]");
+    if (backdrop) {
+      var box = backdrop.getBoundingClientRect();
+      var outside = e.clientX < box.left || e.clientX > box.right ||
+                    e.clientY < box.top || e.clientY > box.bottom;
+      if (outside) {
+        backdrop.close();
+        return;
+      }
+    }
+
     // Account menu: the avatar opens a dialog with settings + logout.
     if (el.closest("#account-btn")) {
       var accountDlg = _accountDialogEl();

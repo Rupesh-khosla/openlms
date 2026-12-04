@@ -120,6 +120,72 @@ def test_ui_pages_render(seeded, client):
         assert b"OpenLMS" in r.content or b"openlms" in r.content.lower()
 
 
+def test_devices_page_is_inventory_first(seeded, client):
+    r = client.get("/devices")
+    assert r.status_code == 200
+    # Config history moved off this page; add/scan lives in a dialog.
+    assert "Config history" not in r.text
+    assert "Add or scan devices" in r.text
+    assert 'id="device-add-dialog"' in r.text
+    assert 'id="classify-result"' in r.text
+
+
+def test_devices_inventory_paginates(seeded, client):
+    import math
+
+    prefix = "page-test-"
+    with SessionLocal() as session:
+        for i in range(55):
+            session.add(Device(
+                name=f"{prefix}{i:02d}", mgmt_ip=f"198.51.100.{i + 1}",
+                platform="ios", source="manual",
+            ))
+        session.commit()
+        total = session.query(Device).count()
+
+    try:
+        r1 = client.get("/devices?per_page=50&page=1&sort=name&order=asc")
+        assert r1.status_code == 200
+        assert r1.text.count('data-device-id="') == min(total, 50)
+        assert f"Showing 1–{min(total, 50)} of {total}" in r1.text
+        assert "Page 1 of" in r1.text
+        assert 'aria-label="Device inventory pages"' in r1.text
+
+        pages = math.ceil(total / 50)
+        r2 = client.get("/devices?per_page=50&page=2&sort=name&order=asc")
+        assert r2.status_code == 200
+        assert r2.text.count('data-device-id="') == total - 50
+        assert f"Page 2 of {pages}" in r2.text
+
+        # 100 rows per page collapses a small inventory onto one page, but the
+        # size control stays reachable so the user can switch back to 50.
+        r100 = client.get("/devices?per_page=100&page=1&sort=name&order=asc")
+        assert r100.status_code == 200
+        assert r100.text.count('data-device-id="') == min(total, 100)
+        assert 'aria-label="Device inventory pages"' in r100.text
+        assert "Page 1 of 1" in r100.text
+        assert 'rel="next"' not in r100.text
+        assert '<option value="50"' in r100.text
+
+        # Out-of-range pages clamp to the last page instead of rendering empty.
+        rmax = client.get("/devices?per_page=50&page=999&sort=name&order=asc")
+        assert rmax.status_code == 200
+        assert f"Page {pages} of {pages}" in rmax.text
+        assert rmax.text.count('data-device-id="') == total - (pages - 1) * 50
+
+        # Unknown page sizes and page numbers fall back instead of erroring.
+        rbad = client.get("/devices?per_page=999&page=0&sort=bogus&order=sideways")
+        assert rbad.status_code == 200
+        assert "Page 1 of" in rbad.text
+        assert '<option value="50" selected' in rbad.text
+    finally:
+        with SessionLocal() as session:
+            session.query(Device).filter(
+                Device.name.like(f"{prefix}%")
+            ).delete(synchronize_session=False)
+            session.commit()
+
+
 def test_alerts_page_tiles_and_filters(seeded, client):
     from openlms.services.syslog import ingest_line
     ingest_line(

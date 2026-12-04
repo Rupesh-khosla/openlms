@@ -1,152 +1,248 @@
 {% extends "base.html" %}
 {% set nav = "devices" %}
 {% block title %}Devices — OpenLMS{% endblock %}
-{% block page_title %}Devices ({{ devices|length }}){% endblock %}
+{% block page_title %}Devices ({{ total }}){% endblock %}
 {% block page_actions %}
-<a class="btn" href="/configs">Config history</a>
+<button type="button" class="btn btn-primary" data-dialog-open="device-add-dialog" aria-haspopup="dialog" aria-controls="device-add-dialog">Add or scan devices</button>
 {% endblock %}
 {% block content %}
 <style>
   th a { color: inherit; text-decoration: none; }
   th a:hover { text-decoration: underline; }
   th .arrow { font-size: 0.7em; margin-left: 4px; }
+  .inv-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3);
+  }
+  .inv-head h2 { margin-bottom: 2px; }
+  .inv-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+  .inv-status { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-2); }
+  .pager {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--space-3); flex-wrap: wrap;
+    border-top: 1px solid var(--border); margin-top: var(--space-3);
+    padding-top: var(--space-3);
+  }
+  .pager-links { display: flex; gap: var(--space-2); align-items: center; }
+  .pager .btn.is-disabled { opacity: .45; pointer-events: none; }
+  .pager-size { display: flex; gap: 6px; align-items: center; }
+  .pager-size label { margin: 0; }
+  .pager-size select { width: auto; margin-top: 0; padding: 4px 8px; font-size: var(--text-sm); }
+  .device-dialog {
+    width: min(720px, calc(100vw - 32px));
+    max-height: min(88vh, 900px);
+    margin: auto; padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--surface-panel);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+  .device-dialog[open] { display: flex; flex-direction: column; }
+  .device-dialog::backdrop { background: var(--surface-scrim); backdrop-filter: blur(3px); }
+  .dialog-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: var(--space-3); padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--border);
+  }
+  .dialog-head h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); }
+  .dialog-head p { margin: 2px 0 0; }
+  .dialog-body { padding: var(--space-4) var(--space-5) var(--space-5); overflow-y: auto; }
   .tabs { display: flex; gap: 0; flex-wrap: wrap; margin-bottom: 1rem; border-bottom: 2px solid var(--border); }
-  .tab { padding: 8px 16px; border: none; background: none; cursor: pointer; font-weight: 500; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -2px; font-size: 14px; }
+  .tab {
+    padding: 8px 16px; border: none; background: none; cursor: pointer;
+    font-weight: 500; color: var(--text-muted);
+    border-bottom: 2px solid transparent; margin-bottom: -2px; font-size: 14px;
+  }
   .tab.active { color: var(--accent-hover); border-bottom-color: var(--accent-hover); }
   .tab:hover { color: var(--text); }
   .tab-content { display: none; }
   .tab-content.active { display: block; }
+  .dialog-body .btn[type="submit"] { margin-top: var(--space-2); }
+  @media (max-width: 640px) {
+    .device-dialog { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+    .pager { align-items: stretch; }
+    .pager-links { justify-content: space-between; }
+  }
 </style>
-<div class="grid-2">
-  <section class="panel">
-    <h2>Inventory</h2>
-    <div class="panel-actions">
+
+<section class="panel">
+  <div class="inv-head">
+    <div>
+      <h2>Inventory</h2>
+      <p class="muted small">Showing {{ range_start }}–{{ range_end }} of {{ total }} device{{ '' if total == 1 else 's' }}</p>
+    </div>
+    <div class="inv-actions">
       <form class="inline" hx-post="/devices/sync-all" hx-target="#sync-result" hx-swap="innerHTML">
-        <button class="btn btn-primary" title="Sync all devices">Sync All Devices</button>
+        <button class="btn" title="Sync all devices">Sync all devices</button>
       </form>
       <form class="inline" hx-post="/devices/reset-backoff-all" hx-target="#reset-result" hx-swap="innerHTML">
-        <button class="btn btn-warning" title="Reset backoff for all devices">Reset All Backoff</button>
+        <button class="btn btn-warning btn-mini" title="Reset backoff for all devices">Reset all backoff</button>
       </form>
       <form class="inline" hx-post="/devices/classify" hx-target="#classify-result" hx-swap="innerHTML">
-        <button class="btn" title="Re-derive tiers from model + CDP degree (manual overrides are kept)">Classify Tiers</button>
+        <button class="btn btn-mini" title="Re-derive tiers from model + CDP degree (manual overrides are kept)">Classify tiers</button>
       </form>
-      <span id="sync-result" class="muted small"></span>
-      <span id="reset-result" class="muted small"></span>
-      <span id="classify-result" class="muted small"></span>
     </div>
-    <table><caption class="sr-only">Devices</caption>
-      <thead><tr>
-        <th><a href="/devices?sort=name&order={{ 'desc' if current_sort == 'name' and current_order == 'asc' else 'asc' }}">Name{% if current_sort == 'name' %}<span class="arrow">{{ '▲' if current_order == 'asc' else '▼' }}</span>{% endif %}</a></th>
-        <th><a href="/devices?sort=ip&order={{ 'desc' if current_sort == 'ip' and current_order == 'asc' else 'asc' }}">IP{% if current_sort == 'ip' %}<span class="arrow">{{ '▲' if current_order == 'asc' else '▼' }}</span>{% endif %}</a></th>
-        <th><a href="/devices?sort=model&order={{ 'desc' if current_sort == 'model' and current_order == 'asc' else 'asc' }}">Model{% if current_sort == 'model' %}<span class="arrow">{{ '▲' if current_order == 'asc' else '▼' }}</span>{% endif %}</a></th>
-        <th><a href="/devices?sort=version&order={{ 'desc' if current_sort == 'version' and current_order == 'asc' else 'asc' }}">Version{% if current_sort == 'version' %}<span class="arrow">{{ '▲' if current_order == 'asc' else '▼' }}</span>{% endif %}</a></th>
-        <th><a href="/devices?sort=status&order={{ 'desc' if current_sort == 'status' and current_order == 'asc' else 'asc' }}">Status{% if current_sort == 'status' %}<span class="arrow">{{ '▲' if current_order == 'asc' else '▼' }}</span>{% endif %}</a></th>
-        <th><a href="/devices?sort=backup&order={{ 'desc' if current_sort == 'backup' and current_order == 'asc' else 'asc' }}">Backup{% if current_sort == 'backup' %}<span class="arrow">{{ '▲' if current_order == 'asc' else '▼' }}</span>{% endif %}</a></th>
-        <th>Retry</th>
-        <th>Sync</th>
-        <th>Delete</th>
-      </tr></thead>
-      <tbody>
-      {% for d in devices %}
-        <tr data-device-id="{{ d.id }}">
-          <td><a href="/devices/{{ d.id }}">{{ d.name }}</a>
-            {% if d.role %}<span class="badge badge-muted" title="Tier ({{ d.role_source or 'auto' }})">{{ d.role }}</span>{% endif %}
-          </td>
-          <td class="mono">{{ d.mgmt_ip }}</td>
-          <td>{{ d.model or '—' }}</td>
-          <td class="mono">{{ d.os_version or '—' }}</td>
-          <td>
-            <span class="badge badge-{{ 'ok' if d.status == 'up' else ('critical' if d.status == 'down' else 'muted') }}">{{ d.status }}</span>
-            <span class="badge badge-info">{{ d.source }}</span>
-          </td>
-          <td class="muted">{{ d.last_backup | utc_to_local('%m-%d %H:%M') if d.last_backup else 'never' }}</td>
-          <td>
-            {% if d.consecutive_failures and d.consecutive_failures > 0 %}
-              <span class="badge badge-warning" title="Failed {{ d.consecutive_failures }}x, retry at {{ d.next_retry_at | utc_to_local('%H:%M') if d.next_retry_at else 'N/A' }}">
-                #{{ d.consecutive_failures }} → {{ d.next_retry_at | utc_to_local('%H:%M') if d.next_retry_at else 'N/A' }}
-              </span>
-              <form class="inline" hx-post="/devices/{{ d.id }}/reset-backoff" hx-target="closest tr" hx-swap="outerHTML" style="display:inline">
-                <button class="btn btn-mini" title="Reset backoff and retry now">Reset</button>
-              </form>
-            {% else %}
-              <span class="muted">—</span>
-            {% endif %}
-          </td>
-          <td>
-            <form class="inline" hx-post="/devices/{{ d.id }}/sync" hx-target="closest tr" hx-swap="outerHTML">
-              <button class="btn btn-mini" title="Re-sync inventory">Sync</button>
-            </form>
-          </td>
-          <td>
-            <form class="inline" hx-post="/devices/{{ d.id }}/delete" hx-target="closest tr" hx-swap="outerHTML swap:1s" onsubmit="return confirm('Delete {{ d.name }} ({{ d.mgmt_ip }})? This cannot be undone.');">
-              <button class="btn btn-mini btn-danger" title="Delete device permanently">Delete</button>
-            </form>
-          </td>
-        </tr>
-      {% endfor %}
-    <tr><td colspan="9"><div class="empty-state"><div class="empty-title">No devices yet.</div><div class="empty-hint">Add devices manually or run a discovery job to populate the inventory.</div></div></td></tr>
-      </tbody>
-    </table>
-  </section>
-
-  <div>
-    <section class="panel">
-      <div class="tabs">
-        <button class="tab active" data-tab="scan">Scan Range</button>
-        <button class="tab" data-tab="add">Add Single Device</button>
-      </div>
-
-      <div id="tab-scan" class="tab-content active" style="display:block;">
-        <form id="discover-form" onsubmit="return discoverRange(event)">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <label>IP Range
-            <input name="ip_range" required placeholder="10.145.30.1-10.145.30.50 or 10.145.30.0/24">
-          </label>
-          <p class="muted small">Formats: CIDR (10.145.30.0/24), Dash (10.145.30.1-10.145.30.50), Comma (10.145.30.1,10.145.30.2)</p>
-          <label>Username <input name="username" placeholder="netadmin"></label>
-          <label>Password <input name="password" type="password"></label>
-          <label>Enable password <input name="enable_password" type="password"></label>
-          <label>Connection type
-            <select name="driver">
-              <option value="telnet">Telnet</option>
-            </select>
-          </label>
-          <button class="btn btn-primary" type="submit">Scan Range</button>
-        </form>
-        <div id="discover-result" style="display:none; margin-top:1rem;">
-          <div id="discover-status"></div>
-          <div id="discover-devices"></div>
-        </div>
-      </div>
-
-      <div id="tab-add" class="tab-content">
-        <form method="post" action="/devices/add">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <label>Name <input name="name" required placeholder="core-sw-03"></label>
-          <label>Management IP <input name="mgmt_ip" required placeholder="10.10.0.4"></label>
-          <label>Platform
-            <select name="platform">
-              <option value="ios">IOS</option>
-              <option value="ios-xe">IOS-XE</option>
-              <option value="nx-os">NX-OS</option>
-              <option value="ios-xr">IOS-XR</option>
-              <option value="asa">ASA</option>
-            </select>
-          </label>
-          <label>Connection type
-            <select name="driver">
-              <option value="telnet">Telnet</option>
-            </select>
-          </label>
-          <label>Username <input name="username" required placeholder="netadmin"></label>
-          <label>Password <input name="password" type="password" required></label>
-          <label>Enable password <input name="enable_password" type="password"></label>
-          <button class="btn btn-primary" type="submit">Add device</button>
-        </form>
-      </div>
-    </section>
   </div>
-</div>
+  <div class="inv-status">
+    <span id="sync-result" class="muted small"></span>
+    <span id="reset-result" class="muted small"></span>
+    <span id="classify-result" class="muted small"></span>
+  </div>
+
+  <table>
+    <caption class="sr-only">Devices</caption>
+    <thead><tr>
+      {% set columns = [('name', 'Name'), ('ip', 'IP'), ('model', 'Model'), ('version', 'Version'), ('status', 'Status'), ('backup', 'Backup')] %}
+      {% for key, label in columns %}
+      {% set active = current_sort == key %}
+      {% set next_order = 'desc' if active and current_order == 'asc' else 'asc' %}
+      <th scope="col"{% if active %} aria-sort="{{ 'ascending' if current_order == 'asc' else 'descending' }}"{% endif %}>
+        <a href="/devices?sort={{ key }}&amp;order={{ next_order }}&amp;per_page={{ per_page }}">{{ label }}{% if active %}<span class="arrow" aria-hidden="true">{{ '▲' if current_order == 'asc' else '▼' }}</span>{% endif %}</a>
+      </th>
+      {% endfor %}
+      <th scope="col">Retry</th>
+      <th scope="col">Sync</th>
+      <th scope="col">Delete</th>
+    </tr></thead>
+    <tbody>
+    {% for d in devices %}
+      <tr data-device-id="{{ d.id }}">
+        <td><a href="/devices/{{ d.id }}">{{ d.name }}</a>
+          {% if d.role %}<span class="badge badge-muted" title="Tier ({{ d.role_source or 'auto' }})">{{ d.role }}</span>{% endif %}
+        </td>
+        <td class="mono">{{ d.mgmt_ip }}</td>
+        <td>{{ d.model or '—' }}</td>
+        <td class="mono">{{ d.os_version or '—' }}</td>
+        <td>
+          <span class="badge badge-{{ 'ok' if d.status == 'up' else ('critical' if d.status == 'down' else 'muted') }}">{{ d.status }}</span>
+          <span class="badge badge-info">{{ d.source }}</span>
+        </td>
+        <td class="muted">{{ d.last_backup | utc_to_local('%m-%d %H:%M') if d.last_backup else 'never' }}</td>
+        <td>
+          {% if d.consecutive_failures and d.consecutive_failures > 0 %}
+            <span class="badge badge-warning" title="Failed {{ d.consecutive_failures }}x, retry at {{ d.next_retry_at | utc_to_local('%H:%M') if d.next_retry_at else 'N/A' }}">
+              #{{ d.consecutive_failures }} → {{ d.next_retry_at | utc_to_local('%H:%M') if d.next_retry_at else 'N/A' }}
+            </span>
+            <form class="inline" hx-post="/devices/{{ d.id }}/reset-backoff" hx-target="closest tr" hx-swap="outerHTML" style="display:inline">
+              <button class="btn btn-mini" title="Reset backoff and retry now">Reset</button>
+            </form>
+          {% else %}
+            <span class="muted">—</span>
+          {% endif %}
+        </td>
+        <td>
+          <form class="inline" hx-post="/devices/{{ d.id }}/sync" hx-target="closest tr" hx-swap="outerHTML">
+            <button class="btn btn-mini" title="Re-sync inventory">Sync</button>
+          </form>
+        </td>
+        <td>
+          <form class="inline" hx-post="/devices/{{ d.id }}/delete" hx-target="closest tr" hx-swap="outerHTML swap:1s" onsubmit="return confirm('Delete {{ d.name }} ({{ d.mgmt_ip }})? This cannot be undone.');">
+            <button class="btn btn-mini btn-danger" title="Delete device permanently">Delete</button>
+          </form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="9"><div class="empty-state"><div class="empty-title">No devices yet.</div><div class="empty-hint">Add devices manually or run a discovery job to populate the inventory.</div></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if total > page_sizes[0] %}
+  <nav class="pager" aria-label="Device inventory pages">
+    <span class="muted small">Page {{ page }} of {{ pages }}</span>
+    <div class="pager-links">
+      {% if page > 1 %}
+        <a class="btn btn-mini" rel="prev" href="/devices?sort={{ current_sort }}&amp;order={{ current_order }}&amp;per_page={{ per_page }}&amp;page={{ page - 1 }}">← Previous</a>
+      {% else %}
+        <span class="btn btn-mini is-disabled" aria-disabled="true">← Previous</span>
+      {% endif %}
+      {% if page < pages %}
+        <a class="btn btn-mini" rel="next" href="/devices?sort={{ current_sort }}&amp;order={{ current_order }}&amp;per_page={{ per_page }}&amp;page={{ page + 1 }}">Next →</a>
+      {% else %}
+        <span class="btn btn-mini is-disabled" aria-disabled="true">Next →</span>
+      {% endif %}
+    </div>
+    <form class="pager-size" method="get" action="/devices">
+      <input type="hidden" name="sort" value="{{ current_sort }}">
+      <input type="hidden" name="order" value="{{ current_order }}">
+      <label for="per-page">Rows per page</label>
+      <select id="per-page" name="per_page" onchange="this.form.submit()">
+        {% for size in page_sizes %}
+        <option value="{{ size }}"{% if size == per_page %} selected{% endif %}>{{ size }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-mini" type="submit">Apply</button></noscript>
+    </form>
+  </nav>
+  {% endif %}
+</section>
+
+<dialog id="device-add-dialog" class="device-dialog" aria-labelledby="device-add-title" data-backdrop-close>
+  <div class="dialog-head">
+    <div>
+      <h2 id="device-add-title">Add devices</h2>
+      <p class="muted small">Scan a range or add a single device to the inventory.</p>
+    </div>
+    <button type="button" class="btn btn-mini" data-dialog-close>Close</button>
+  </div>
+  <div class="dialog-body">
+    <div class="tabs">
+      <button type="button" class="tab active" data-tab="scan" id="tab-scan-btn" aria-pressed="true" aria-controls="tab-scan">Scan range</button>
+      <button type="button" class="tab" data-tab="add" id="tab-add-btn" aria-pressed="false" aria-controls="tab-add">Add single device</button>
+    </div>
+
+    <div id="tab-scan" class="tab-content active" aria-labelledby="tab-scan-btn">
+      <form id="discover-form" onsubmit="return discoverRange(event)">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>IP range
+          <input name="ip_range" required autofocus placeholder="10.145.30.1-10.145.30.50 or 10.145.30.0/24">
+        </label>
+        <p class="muted small">Formats: CIDR (10.145.30.0/24), dash (10.145.30.1-10.145.30.50), comma (10.145.30.1,10.145.30.2)</p>
+        <label>Username <input name="username" placeholder="netadmin"></label>
+        <label>Password <input name="password" type="password"></label>
+        <label>Enable password <input name="enable_password" type="password"></label>
+        <label>Connection type
+          <select name="driver">
+            <option value="telnet">Telnet</option>
+          </select>
+        </label>
+        <button class="btn btn-primary" type="submit">Scan range</button>
+      </form>
+      <div id="discover-result" style="display:none; margin-top:1rem;">
+        <div id="discover-status"></div>
+        <div id="discover-devices"></div>
+      </div>
+    </div>
+
+    <div id="tab-add" class="tab-content" aria-labelledby="tab-add-btn">
+      <form method="post" action="/devices/add">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Name <input name="name" required placeholder="core-sw-03"></label>
+        <label>Management IP <input name="mgmt_ip" required placeholder="10.10.0.4"></label>
+        <label>Platform
+          <select name="platform">
+            <option value="ios">IOS</option>
+            <option value="ios-xe">IOS-XE</option>
+            <option value="nx-os">NX-OS</option>
+            <option value="ios-xr">IOS-XR</option>
+            <option value="asa">ASA</option>
+          </select>
+        </label>
+        <label>Connection type
+          <select name="driver">
+            <option value="telnet">Telnet</option>
+          </select>
+        </label>
+        <label>Username <input name="username" required placeholder="netadmin"></label>
+        <label>Password <input name="password" type="password" required></label>
+        <label>Enable password <input name="enable_password" type="password"></label>
+        <button class="btn btn-primary" type="submit">Add device</button>
+      </form>
+    </div>
+  </div>
+</dialog>
 
 <script>
 /* Discovery results include device-supplied hostnames/models. Escape every
@@ -158,18 +254,21 @@ function escapeHtml(value) {
 }
 
 function switchTab(tab) {
-  document.querySelectorAll('.tab').forEach(function(t) { t.classList.remove('active'); });
-  document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.remove('active'); c.style.display = 'none'; });
-  
-  if (tab === 'scan') {
-    document.querySelector('.tab:first-child').classList.add('active');
-    document.getElementById('tab-scan').classList.add('active');
-    document.getElementById('tab-scan').style.display = 'block';
-  } else {
-    document.querySelector('.tab:last-child').classList.add('active');
-    document.getElementById('tab-add').classList.add('active');
-    document.getElementById('tab-add').style.display = 'block';
-  }
+  var target = tab === 'add' ? 'add' : 'scan';
+  var dialog = document.getElementById('device-add-dialog');
+  if (!dialog) return;
+  dialog.querySelectorAll('.tab').forEach(function (t) {
+    var on = t.getAttribute('data-tab') === target;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  dialog.querySelectorAll('.tab-content').forEach(function (panel) {
+    var on = panel.id === 'tab-' + target;
+    panel.classList.toggle('active', on);
+    panel.hidden = !on;
+  });
+  var field = dialog.querySelector('#tab-' + target + ' input:not([type="hidden"])');
+  if (field) field.focus();
 }
 
 async function discoverRange(e) {
@@ -179,13 +278,13 @@ async function discoverRange(e) {
   const resultDiv = document.getElementById('discover-result');
   const statusDiv = document.getElementById('discover-status');
   const devicesDiv = document.getElementById('discover-devices');
-  
+
   btn.disabled = true;
   btn.textContent = 'Scanning...';
   resultDiv.style.display = 'block';
-  statusDiv.innerHTML = '<p>Scanning IP range, please wait...</p>';
+  statusDiv.innerHTML = '<p role="status">Scanning IP range, please wait...</p>';
   devicesDiv.innerHTML = '';
-  
+
   const body = {
     ip_range: form.ip_range.value,
     username: form.username.value,
@@ -195,7 +294,7 @@ async function discoverRange(e) {
     timeout: 3.0,
     max_workers: 20,
   };
-  
+
   try {
     const resp = await fetch('/api/discovery/range', {
       method: 'POST',
@@ -207,17 +306,17 @@ async function discoverRange(e) {
       body: JSON.stringify(body),
     });
     const data = await resp.json();
-    
+
     if (!resp.ok) {
-      statusDiv.innerHTML = `<p class="text-error">Error: ${escapeHtml(data.detail || data.error || 'Request failed')}</p>`;
+      statusDiv.innerHTML = `<p class="text-error" role="alert">Error: ${escapeHtml(data.detail || data.error || 'Request failed')}</p>`;
     } else if (data.error) {
-      statusDiv.innerHTML = `<p class="text-error">${escapeHtml(data.error)}</p>`;
+      statusDiv.innerHTML = `<p class="text-error" role="alert">${escapeHtml(data.error)}</p>`;
     } else if (!data.devices || !Array.isArray(data.devices)) {
-      statusDiv.innerHTML = `<p class="text-error">Error: Unexpected response format</p>`;
+      statusDiv.innerHTML = '<p class="text-error" role="alert">Error: Unexpected response format</p>';
     } else {
-      statusDiv.innerHTML = `<p>Scanned <strong>${escapeHtml(data.scanned)}</strong> IPs, found <strong>${escapeHtml(data.discovered)}</strong> devices</p>`;
+      statusDiv.innerHTML = `<p role="status">Scanned <strong>${escapeHtml(data.scanned)}</strong> IPs, found <strong>${escapeHtml(data.discovered)}</strong> devices</p>`;
       if (data.devices.length > 0) {
-        let html = '<table><caption class="sr-only">Scan results</caption><thead><tr><th>IP</th><th>Name</th><th>Model</th><th>Connection</th><th>Status</th></tr></thead><tbody>';
+        let html = '<table><caption class="sr-only">Scan results</caption><thead><tr><th scope="col">IP</th><th scope="col">Name</th><th scope="col">Model</th><th scope="col">Connection</th><th scope="col">Status</th></tr></thead><tbody>';
         for (const d of data.devices) {
           html += `<tr>
             <td class="mono">${escapeHtml(d.ip)}</td>
@@ -234,11 +333,11 @@ async function discoverRange(e) {
       }
     }
   } catch (err) {
-    statusDiv.innerHTML = `<p class="text-error">Error: ${escapeHtml(err.message)}</p>`;
+    statusDiv.innerHTML = `<p class="text-error" role="alert">Error: ${escapeHtml(err.message)}</p>`;
   }
-  
+
   btn.disabled = false;
-  btn.textContent = 'Scan Range';
+  btn.textContent = 'Scan range';
   return false;
 }
 </script>
