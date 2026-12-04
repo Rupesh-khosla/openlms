@@ -34,6 +34,17 @@ def test_subnets_derived(seeded):
         assert 0 <= s["utilization"] <= 100 or s["utilization"] >= 0  # util can exceed 100 if oversubscribed in lab
 
 
+def test_utilization_status_excludes_point_to_point():
+    # /30 and /31 links use both addresses by design; only oversubscription is bad
+    assert ipam._utilization_status(30, 2, 2) == "ok"
+    assert ipam._utilization_status(30, 3, 2) == "critical"
+    assert ipam._utilization_status(29, 4, 6) == "warning"
+    assert ipam._utilization_status(29, 5, 6) == "critical"
+    assert ipam._utilization_status(24, 127, 254) == "warning"
+    assert ipam._utilization_status(24, 253, 254) == "critical"
+    assert ipam._utilization_status(24, 0, 0) == "ok"
+
+
 def test_gateway_detected_not_just_lowest(seeded):
     _seed_tracking()
     with SessionLocal() as session:
@@ -129,6 +140,10 @@ def test_subnet_detail(seeded):
     assert entry["location"] and "acc-sw-01" in entry["location"]
     assert detail["free_ips"] >= 0
     assert detail["capacity"] >= 1
+    assert detail["status"] == ipam._utilization_status(
+        detail["prefixlen"], detail["known_ips"], detail["capacity"]
+    )
+    assert detail["transit"] is (detail["prefixlen"] >= 30)
 
 
 def test_subnet_detail_invalid_cidr(seeded):
@@ -415,10 +430,29 @@ def test_ipam_ui_page(seeded, client):
     r = client.get("/ipam")
     assert r.status_code == 200
     assert b"Subnets" in r.content or b"ipam-card" in r.content
+    # clean fleet: FHRP overlaps are informational, never a conflict panel
+    assert b'id="ipam-conflicts-title"' not in r.content
     # search view
     r = client.get("/ipam?q=10.10.0.102")
     assert r.status_code == 200
     assert b"0050.56aa.0102" in r.content
+    assert b"No ARP or managed address matches" not in r.content
+
+
+def test_ipam_ui_conflict_panel(seeded, client):
+    _seed_tracking()
+    _add_arp("fw-asa-01", "10.30.0.99", "dead.beef.5678")
+    _add_arp("dist-sw-01", "10.30.0.99", "dead.beef.9999")
+    try:
+        r = client.get("/ipam")
+        assert r.status_code == 200
+        assert b'id="ipam-conflicts-title"' in r.content
+        assert b"10.30.0.99" in r.content
+        assert b"duplicate host" in r.content
+        assert b"/ipam?q=dead.beef.5678" in r.content
+    finally:
+        _del_arp("dead.beef.5678")
+        _del_arp("dead.beef.9999")
 
 
 def test_ipam_subnet_ui_page(seeded, client):

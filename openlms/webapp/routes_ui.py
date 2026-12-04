@@ -763,24 +763,83 @@ def tracking_port_page(request: Request, device_name: str, port: str):
         return render(request, "port_view.html", {"view": result}, user)
 
 
+_SUBNET_STATUS_ORDER = {"critical": 0, "warning": 1, "ok": 2}
+
+_GATEWAY_SOURCE_LABELS = {
+    "fhrp_virtual": "FHRP virtual",
+    "local_route": "local route",
+    "route_next_hop": "next hop",
+    "reservation": "reserved",
+    "heuristic_lowest": "lowest IP",
+}
+
+
+def _duplicate_view(dup: dict) -> dict:
+    """Add the groupings the IPAM page renders, without duplicating claims."""
+    claims = dup["claims"]
+    return {
+        **dup,
+        "virtual_macs": sorted({c["mac"] for c in claims if c["virtual"]}),
+        "real_macs": sorted({c["mac"] for c in claims if not c["virtual"]}),
+        "device_names": sorted({c["device"] for c in claims}),
+    }
+
+
 @router.get("/ipam", response_class=HTMLResponse)
 def ipam_page(request: Request, q: str = ""):
     user = login_required(request)
+    q = q.strip()
     from ..services import ipam as ipam_svc
     with SessionLocal() as session:
         subnets = ipam_svc.derive_subnets(session)
         duplicates = ipam_svc.find_duplicates(session)
-        results = ipam_svc.search_ips(session, q) if q else []
+        results = ipam_svc.search_ips(session, q, limit=301) if q else []
+        search_capped = len(results) > 300
+        results = results[:300]
         reservations = ipam_svc.list_reservations(session)
         vlans = ipam_svc.vlan_inventory(session)
-        total_known = sum(s["known_ips"] for s in subnets)
+
+        serious = sorted(
+            (_duplicate_view(d) for d in duplicates
+             if d["severity"] in ("critical", "warning")),
+            key=lambda d: (0 if d["severity"] == "critical" else 1, d["ip"]),
+        )
+        expected = [_duplicate_view(d) for d in duplicates
+                    if d["severity"] == "info" and d["kind"] == "virtual_gateway"]
+        stale = [_duplicate_view(d) for d in duplicates
+                 if d["severity"] == "info" and d["kind"] != "virtual_gateway"]
+
+        # Risk-first inventory: full, then watch, then healthy; within a band,
+        # highest utilisation first. Point-to-point links sit below ordinary
+        # healthy subnets because their 100% is structural, not growth.
+        subnets = sorted(
+            subnets,
+            key=lambda s: (
+                _SUBNET_STATUS_ORDER.get(s["status"], 3),
+                bool(s.get("transit")),
+                -s["utilization"],
+                s["cidr"],
+            ),
+        )
+
         return render(request, "ipam.html", {
-            "subnets": subnets, "duplicates": duplicates,
-            "results": results, "q": q,
-            "total_known": total_known,
-            "reservations": reservations,
+            "subnets": subnets,
+            "results": results,
+            "q": q,
+            "search_capped": search_capped,
+            "total_known": sum(s["known_ips"] for s in subnets),
             "vlans": vlans,
-            "total_free": sum(s.get("free_ips", 0) for s in subnets),
+            "serious_conflicts": serious,
+            "expected_overlaps": expected,
+            "stale_duplicates": stale,
+            "watch_count": sum(1 for s in subnets if s["status"] == "warning"),
+            "full_count": sum(1 for s in subnets if s["status"] == "critical"),
+            "no_arp_count": sum(1 for s in subnets if not s["arp_last_seen"]),
+            "manual_reservations": [r for r in reservations
+                                    if r["source"] != "auto_learned"],
+            "auto_reservations": [r for r in reservations
+                                  if r["source"] == "auto_learned"],
+            "gateway_labels": _GATEWAY_SOURCE_LABELS,
         }, user)
 
 

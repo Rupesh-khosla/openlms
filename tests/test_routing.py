@@ -216,7 +216,7 @@ def test_ipam_ui_shows_routed_subnets(seeded, client):
     r = client.get("/ipam")
     assert r.status_code == 200
     assert b"172.16.99.0/24" in r.content
-    assert b">routes<" in r.content  # source badge
+    assert b"routed only" in r.content  # source badge
 
 
 def test_ipam_subnet_ui_shows_routes(seeded, client):

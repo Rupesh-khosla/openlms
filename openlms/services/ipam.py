@@ -415,6 +415,24 @@ def _covering_subnet(session, ip: str) -> str | None:
 # Subnet derivation (prefix-aware, cached)
 # --------------------------------------------------------------------------- #
 
+def _utilization_status(prefixlen: int, used: int, capacity: int) -> str:
+    """Risk band for a subnet.
+
+    A /30 point-to-point link has exactly two usable addresses and normally
+    uses both, so utilisation alone must not label it critical. Only a
+    genuinely oversubscribed link is flagged; everyone else keeps the usual
+    >=80% critical / >=50% warning bands.
+    """
+    if prefixlen >= 30:
+        return "critical" if used > capacity else "ok"
+    pct = used / capacity * 100 if capacity else 0.0
+    if pct >= 80:
+        return "critical"
+    if pct >= 50:
+        return "warning"
+    return "ok"
+
+
 def derive_subnets(session, use_cache: bool = True) -> list[dict]:
     """Group all known IPs into real IPv4 subnets.
 
@@ -558,12 +576,8 @@ def derive_subnets(session, use_cache: bool = True) -> list[dict]:
         if not route_info and not rows and mgmt_ips:
             source = "mgmt"
 
-        status = "ok"
         util_pct = round(used / capacity * 100, 1) if capacity else 0.0
-        if util_pct >= 80:
-            status = "critical"
-        elif util_pct >= 50:
-            status = "warning"
+        status = _utilization_status(network.prefixlen, used, capacity)
 
         arp_last_dt = max((r.last_seen for r in rows if r.last_seen), default=None)
         arp_age = (int((utcnow() - arp_last_dt).total_seconds() // 60)
@@ -584,6 +598,7 @@ def derive_subnets(session, use_cache: bool = True) -> list[dict]:
             "mgmt_ips": len(mgmt_ips),
             "utilization": util_pct,
             "status": status,
+            "transit": network.prefixlen >= 30,
             "macs": len(macs),
             "vlan": vlan,
             "gateway": gw,
@@ -975,6 +990,8 @@ def subnet_detail(session, cidr: str) -> dict | None:
                                   if arp_last_dt else None)),
         "mgmt_ips": len(mgmt_map),
         "utilization": util,
+        "status": _utilization_status(network.prefixlen, used, capacity),
+        "transit": network.prefixlen >= 30,
         "vlan": meta.get("vlan") if meta else None,
         "gateway": meta.get("gateway") if meta else None,
         "gateway_source": meta.get("gateway_source") if meta else None,

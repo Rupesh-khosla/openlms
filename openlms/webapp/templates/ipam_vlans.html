@@ -31,7 +31,9 @@
         </td>
       </tr>
     {% endfor %}
+    {% if not vlans %}
 <tr><td colspan="6"><div class="empty-state"><div class="empty-title">No VLAN data yet — run User tracking collection first.</div></div></td></tr>
+    {% endif %}
     </tbody>
   </table>
 </section>

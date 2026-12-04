@@ -1,174 +1,639 @@
 {% extends "base.html" %}
 {% set nav = "ipam" %}
+{# IPAM is derived from collection jobs, not a live counter. A soft refresh
+   would swap the inventory mid-scan and reset the operator's filter. #}
+{% block soft_refresh %}off{% endblock %}
 {% block title %}IPAM — OpenLMS{% endblock %}
-{% block page_title %}IP Address Management{% endblock %}
+{% block page_title %}IP address management{% endblock %}
 {% block page_actions %}
-<form class="inline" method="get" action="/ipam">
-  <input name="q" aria-label="Search IPAM" value="{{ q }}" placeholder="IP, MAC, hostname, or device…">
+<form class="inline ipam-search" method="get" action="/ipam" role="search">
+  <input name="q" aria-label="Search by IP, MAC, hostname, or device" value="{{ q }}" placeholder="IP, MAC, hostname, or device…">
   <button class="btn btn-primary">Search</button>
-  {% if q %}<a class="btn btn-ghost" href="/ipam">Clear</a>{% endif %}
 </form>
-<a class="btn" href="/ipam/vlans">VLANs</a>
-<a class="btn" href="/tracking">User tracking</a>
+<a class="btn" href="/ipam/vlans">VLANs ({{ vlans|length }})</a>
+<a class="btn" href="/tracking">Endpoint tracking</a>
 {% endblock %}
 {% block content %}
+<style>
+  .ipam-lede {
+    margin: 0 0 var(--space-5); max-width: 86ch;
+    color: var(--text-muted); font-size: var(--text-md); line-height: var(--leading-relaxed);
+  }
+  .ipam-search { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .ipam-search input { min-width: min(280px, 58vw); }
+  .ipam-tile-sub {
+    margin-top: 2px; color: var(--text-muted);
+    font-size: var(--text-sm); line-height: var(--leading-snug);
+  }
+  .ipam-panel-head {
+    display: flex; align-items: center; gap: var(--space-2);
+    flex-wrap: wrap; margin-bottom: var(--space-2);
+  }
+  .ipam-panel-head h2 { margin-bottom: 0; }
+  .ipam-clear { margin-left: auto; }
+  .ipam-note { margin: 0 0 var(--space-4); max-width: 105ch; }
+  /* The scroll box must establish a containing block: .sr-only spans are
+     absolutely positioned, and without this they escape to the page and
+     widen the document at narrow widths. */
+  .ipam-table-scroll { position: relative; overflow-x: auto; }
+  .ipam-table-scroll:focus-visible {
+    outline: 2px solid var(--focus-ring); outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+  .ipam-table-scroll table { min-width: 840px; }
+  .ipam-subnet-link {
+    display: inline-flex; align-items: center; min-height: 24px;
+    font-family: var(--mono); font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+  }
+  .ipam-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+  .ipam-util { min-width: 170px; }
+  .ipam-util-top {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .ipam-used {
+    color: var(--text-muted); font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .ipam-pct {
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .ipam-pct.warning { color: var(--warn-text); }
+  .ipam-pct.critical { color: var(--crit-text); }
+  .ipam-pct.transit { color: var(--text-muted); }
+  .ipam-util .util-bar { margin-top: 5px; }
+  .ipam-num {
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+    text-align: right;
+  }
+  .ipam-gw { display: flex; flex-direction: column; gap: 1px; }
+  .ipam-gw .mono { overflow-wrap: anywhere; }
+  .ipam-gw-src { color: var(--text-muted); font-size: var(--text-xs); }
+  .ipam-fresh { white-space: nowrap; }
+  .ipam-fresh .badge {
+    text-transform: none; letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .ipam-subnet-row[hidden] { display: none; }
+  .ipam-scroll-hint { display: none; }
+  .ipam-conflict-list {
+    list-style: none; margin: var(--space-3) 0 0; padding: 0;
+    display: grid; gap: var(--space-3);
+  }
+  .ipam-conflict {
+    border: 1px solid var(--panel-border); border-left: 3px solid var(--crit);
+    border-radius: var(--radius-md); padding: var(--space-3) var(--space-4);
+    background: var(--bg-sunken);
+  }
+  .ipam-conflict.warning { border-left-color: var(--warn); }
+  .ipam-conflict-head {
+    display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  }
+  .ipam-conflict-head .badge { flex-shrink: 0; }
+  .ipam-conflict-ip {
+    margin: 0; font-size: var(--text-lg);
+    font-weight: var(--weight-semibold); overflow-wrap: anywhere;
+  }
+  .ipam-conflict-meta {
+    display: flex; flex-wrap: wrap; align-items: baseline;
+    gap: var(--space-2) var(--space-5); margin: var(--space-2) 0 0;
+  }
+  .ipam-conflict-field {
+    display: flex; align-items: baseline; flex-wrap: wrap;
+    gap: var(--space-2); min-width: 0; max-width: 100%;
+  }
+  .ipam-conflict-meta dt {
+    color: var(--text-muted); font-size: var(--text-xs);
+    text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .ipam-conflict-meta dd { margin: 0; min-width: 0; }
+  .ipam-conflict-macs {
+    display: flex; flex-wrap: wrap; gap: 2px 12px;
+    font-size: var(--text-sm); overflow-wrap: anywhere;
+  }
+  .ipam-claim-list, .ipam-device-list {
+    margin: 6px 0 0; padding-left: 18px; font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+  .ipam-claim-list li, .ipam-device-list li { margin: 1px 0; }
+  .ipam-stale-list {
+    list-style: none; margin: 0; padding: 0;
+    display: grid; gap: var(--space-2);
+  }
+  .ipam-stale-list li {
+    display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .ipam-disclosure {
+    margin: 0 0 var(--space-5); background: var(--bg-panel);
+    border: 1px solid var(--panel-border); border-radius: var(--panel-radius);
+    box-shadow: var(--shadow-panel); overflow: hidden;
+  }
+  .ipam-disclosure > summary {
+    display: flex; align-items: center; gap: var(--space-2);
+    flex-wrap: wrap; padding: var(--space-4) var(--space-6);
+    cursor: pointer; list-style: none;
+  }
+  .ipam-disclosure > summary::-webkit-details-marker { display: none; }
+  .ipam-disclosure > summary:hover { background: var(--surface-hover); }
+  .ipam-disclosure > summary:focus-visible {
+    outline: 2px solid var(--focus-ring); outline-offset: -2px;
+  }
+  .ipam-disclosure[open] > summary { border-bottom: 1px solid var(--border); }
+  .ipam-disclosure-title {
+    font-size: var(--text-xl); font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-snug);
+  }
+  .ipam-chevron {
+    color: var(--text-muted); font-size: 16px; line-height: 1;
+    transition: transform var(--duration-fast) var(--ease-standard);
+  }
+  .ipam-disclosure[open] .ipam-chevron { transform: rotate(90deg); }
+  .ipam-disclosure-body { padding: var(--space-4) var(--space-6) var(--space-5); }
+  @media (max-width: 640px) {
+    .ipam-search { display: flex; width: 100%; }
+    .ipam-search input { min-width: 0; flex: 1; }
+    .ipam-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ipam-table-scroll table { min-width: 760px; }
+    .ipam-scroll-hint {
+      display: block; margin: -2px 0 var(--space-2);
+      color: var(--text-muted); font-size: var(--text-sm);
+    }
+    /* Keep the percentage visible without scrolling the table sideways. */
+    #ipam-subnets th:nth-child(1), #ipam-subnets td:nth-child(1) { width: 150px; }
+    #ipam-subnets th:nth-child(2), #ipam-subnets td:nth-child(2) { width: 190px; }
+    .ipam-disclosure > summary { padding: var(--space-4); }
+    .ipam-disclosure-body { padding: var(--space-3) var(--space-4) var(--space-4); }
+  }
+  @media (max-width: 360px) {
+    #ipam-subnets th:nth-child(1), #ipam-subnets td:nth-child(1) { width: 120px; }
+    #ipam-subnets th:nth-child(2), #ipam-subnets td:nth-child(2) { width: 158px; }
+    .ipam-util { min-width: 150px; }
+  }
+</style>
 
-<section class="tiles">
-  <div class="tile"><div class="tile-value">{{ subnets|length }}</div><div class="tile-label">Subnets</div></div>
-  <div class="tile"><div class="tile-value">{{ total_known }}</div><div class="tile-label">Used IPs</div></div>
-  <div class="tile"><div class="tile-value">{{ total_free }}</div><div class="tile-label">Free IPs</div></div>
-  <div class="tile"><div class="tile-value">{{ reservations|length }}</div><div class="tile-label">Reservations</div></div>
-  <div class="tile {{ 'tile-critical' if duplicates|selectattr('severity', 'equalto', 'critical')|list else ('tile-warning' if duplicates else '') }}">
-    <div class="tile-value">{{ duplicates|length }}</div><div class="tile-label">Conflicts</div>
+<p class="ipam-lede">
+  Every subnet this fleet can see, with the ones that need attention first.
+  “Used” combines ARP and device management addresses; “free” is capacity minus used
+  and reserved, so it is only as current as the last
+  <a href="/jobs">collection job</a>.
+</p>
+
+{% if not q %}
+<div class="tiles ipam-tiles">
+  <div class="tile{{ ' tile-critical' if full_count else (' tile-warning' if watch_count else '') }}">
+    <div class="tile-value">{{ subnets|length }}</div>
+    <div class="tile-label">Subnets observed</div>
+    <div class="ipam-tile-sub">{{ watch_count }} at ≥50% used · {{ full_count }} at ≥80%</div>
   </div>
-  <div class="tile"><div class="tile-value">{{ vlans|length }}</div><div class="tile-label">VLANs</div></div>
-</section>
+  <div class="tile">
+    <div class="tile-value">{{ total_known }}</div>
+    <div class="tile-label">Addresses in use</div>
+    <div class="ipam-tile-sub">ARP + device management</div>
+  </div>
+  <div class="tile{{ ' tile-critical' if serious_conflicts and serious_conflicts[0].severity == 'critical' else (' tile-warning' if serious_conflicts else '') }}">
+    <div class="tile-value">{{ serious_conflicts|length }}</div>
+    <div class="tile-label">Address conflicts</div>
+    <div class="ipam-tile-sub">
+      {% if expected_overlaps %}
+      {{ expected_overlaps|length }} expected FHRP overlap{{ '' if expected_overlaps|length == 1 else 's' }}
+      {% else %}
+      No FHRP overlaps seen
+      {% endif %}
+      {% if stale_duplicates %} · {{ stale_duplicates|length }} stale claim{{ '' if stale_duplicates|length == 1 else 's' }}{% endif %}
+    </div>
+  </div>
+  <div class="tile">
+    <div class="tile-value">{{ no_arp_count }}</div>
+    <div class="tile-label">Subnets without ARP</div>
+    <div class="ipam-tile-sub">Free counts are estimates</div>
+  </div>
+</div>
+{% endif %}
 
 {% if q %}
-<section class="panel">
-  <h2>Search results for “{{ q }}” ({{ results|length }})</h2>
-  <table><caption class="sr-only">IP addresses</caption>
-    <thead><tr><th>IP</th><th>Hostname</th><th>MAC</th><th>Device</th><th>Interface</th><th>Age</th><th>Subnet</th><th>Status</th></tr></thead>
-    <tbody>
-    {% for r in results %}
-      <tr>
-        <td class="mono">{{ r.ip }}</td>
-        <td class="muted">{{ r.hostname or '' }}</td>
-        <td class="mono">{{ r.mac }}{% if r.virtual %} <span class="badge badge-virtual">vIP</span>{% endif %}</td>
-        <td>{{ r.device }}{% if r.matched %} <span class="badge badge-info">name</span>{% endif %}</td>
-        <td class="mono">{{ r.interface or '—' }}</td>
-        <td>{% if not r.fresh %}<span class="badge badge-stale">stale</span>{% else %}{{ r.age_minutes if r.age_minutes is not none else '—' }}{% endif %}</td>
-        <td>{% if r.subnet %}<a href="/ipam/subnet/{{ r.subnet }}" class="mono">{{ r.subnet }}</a>{% else %}—{% endif %}</td>
-        <td>{% if r.virtual %}<span class="badge badge-virtual">virtual</span>{% elif r.fresh %}<span class="badge badge-ok">active</span>{% endif %}</td>
-      </tr>
-    {% endfor %}
-<tr><td colspan="8"><div class="empty-state"><div class="empty-title">No IPs match “{{ q }}”.</div></div></td></tr>
-    </tbody>
-  </table>
+<section class="panel" aria-labelledby="ipam-search-title">
+  <div class="ipam-panel-head">
+    <h2 id="ipam-search-title">Search results for “{{ q }}”</h2>
+    <span class="badge badge-muted">
+      {% if search_capped %}First {{ results|length }} matches{% else %}{{ results|length }} match{{ '' if results|length == 1 else 'es' }}{% endif %}
+    </span>
+    <a class="btn btn-ghost btn-mini ipam-clear" href="/ipam#ipam-subnets">Clear search</a>
+  </div>
+  {% if search_capped %}
+  <p class="muted small ipam-note">Showing the first {{ results|length }} matches. Refine the query to narrow the list.</p>
+  {% endif %}
+  {% if results %}
+  <p class="ipam-scroll-hint">Swipe or scroll the table sideways for MAC, device, and subnet.</p>
+  <div class="ipam-table-scroll" role="region" aria-labelledby="ipam-search-title" tabindex="0">
+    <table>
+      <caption class="sr-only">IP addresses matching {{ q }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">IP</th>
+          <th scope="col">Hostname</th>
+          <th scope="col">MAC</th>
+          <th scope="col">Device</th>
+          <th scope="col">Interface</th>
+          <th scope="col">ARP age</th>
+          <th scope="col">Subnet</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in results %}
+        <tr>
+          <td class="mono">{{ r.ip }}</td>
+          <td class="muted">{{ r.hostname or '—' }}</td>
+          <td class="mono">{{ r.mac }}{% if r.virtual %} <span class="badge badge-virtual">vIP</span>{% endif %}</td>
+          <td><a href="/devices/{{ r.device_id }}">{{ r.device }}</a></td>
+          <td class="mono">{{ r.interface or '—' }}</td>
+          <td class="ipam-fresh">
+            {% if not r.fresh %}<span class="badge badge-stale">stale</span>
+            {% elif r.age_minutes is not none %}{{ r.age_minutes }}m
+            {% else %}—{% endif %}
+          </td>
+          <td>{% if r.subnet %}<a href="/ipam/subnet/{{ r.subnet }}" class="mono">{{ r.subnet }}</a>{% else %}—{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-title">No ARP or managed address matches “{{ q }}”.</div>
+    <div class="empty-hint">Check the MAC format, or use <a href="/tracking">Endpoint tracking</a> for an endpoint that has not appeared in ARP.</div>
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 
-{% if duplicates %}
-<section class="panel">
-  <h2>⚠ Conflicts ({{ duplicates|length }})</h2>
-  <table><caption class="sr-only">IP conflicts</caption>
-    <thead><tr><th>IP</th><th>Kind</th><th>MACs</th><th>Claims</th><th>Severity</th></tr></thead>
-    <tbody>
-    {% for d in duplicates %}
-      <tr class="{{ 'row-critical' if d.severity == 'critical' }}">
-        <td class="mono">{{ d.ip }}</td>
-        <td><span class="badge badge-muted">{{ d.kind }}</span></td>
-        <td>{{ d.mac_count }}</td>
-        <td class="small">
-          {% for c in d.claims %}
-            <span class="mono">{{ c.mac }}</span>{% if c.virtual %} <span class="badge badge-virtual">vMAC</span>{% endif %}{% if not c.fresh %} <span class="badge badge-stale">stale</span>{% endif %} @ {{ c.device }} <span class="muted">({{ c.interface or '?' }})</span><br>
-          {% endfor %}
+{% if serious_conflicts %}
+<section class="panel" aria-labelledby="ipam-conflicts-title">
+  <div class="ipam-panel-head">
+    <h2 id="ipam-conflicts-title">Address conflicts ({{ serious_conflicts|length }})</h2>
+    <span class="badge badge-{{ 'critical' if serious_conflicts[0].severity == 'critical' else 'warning' }}">needs attention</span>
+  </div>
+  <p class="muted small ipam-note">
+    The same address is claimed by different MAC addresses. Investigate before
+    reusing or reserving it. Expected FHRP gateways are listed separately at the
+    bottom of the page.
+  </p>
+  <ul class="ipam-conflict-list">
+  {% for d in serious_conflicts %}
+    {% set kind_label = 'duplicate host' if d.kind == 'conflict' else ('same device' if d.kind == 'conflict_same_device' else ('stale duplicate' if d.kind == 'stale_conflict' else d.kind|replace('_', ' '))) %}
+    <li class="ipam-conflict {{ 'critical' if d.severity == 'critical' else 'warning' }}">
+      <div class="ipam-conflict-head">
+        <h3 class="ipam-conflict-ip mono">{{ d.ip }}</h3>
+        <span class="badge badge-{{ 'critical' if d.severity == 'critical' else 'warning' }}">{{ kind_label }}</span>
+        <span class="badge badge-{{ d.severity }}">{{ d.severity }}</span>
+      </div>
+      <dl class="ipam-conflict-meta">
+        <div class="ipam-conflict-field">
+          <dt>MACs seen</dt>
+          <dd class="ipam-conflict-macs">
+            {% for mac in d.macs %}
+            <span><a class="mono" href="/ipam?q={{ mac|urlencode }}" title="Search all claims for this MAC">{{ mac }}</a>{% if mac in d.virtual_macs %} <span class="badge badge-virtual">vMAC</span>{% endif %}</span>
+            {% endfor %}
+          </dd>
+        </div>
+        <div class="ipam-conflict-field">
+          <dt>Claims</dt>
+          <dd>
+            <details class="rca-details">
+              <summary>{{ d.claims|length }} claim{{ '' if d.claims|length == 1 else 's' }}</summary>
+              <ul class="ipam-claim-list">
+                {% for c in d.claims[:40] %}
+                <li>
+                  <span class="mono">{{ c.mac }}</span>
+                  {% if c.virtual %} <span class="badge badge-virtual">vMAC</span>{% endif %}
+                  {% if not c.fresh %} <span class="badge badge-stale">stale</span>{% endif %}
+                  · {% if c.device_id %}<a href="/devices/{{ c.device_id }}">{{ c.device }}</a>{% else %}{{ c.device }}{% endif %}
+                  <span class="muted">({{ c.interface or '?' }})</span>
+                </li>
+                {% endfor %}
+                {% if d.claims|length > 40 %}
+                <li class="muted">+{{ d.claims|length - 40 }} more claims</li>
+                {% endif %}
+              </ul>
+            </details>
+          </dd>
+        </div>
+      </dl>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="panel" id="ipam-subnets" aria-labelledby="ipam-subnets-title">
+  <div class="ipam-panel-head">
+    <h2 id="ipam-subnets-title">Subnets ({{ subnets|length }})</h2>
+    <span class="muted small" id="ipam-count" aria-live="polite" aria-atomic="true">Showing all {{ subnets|length }}</span>
+  </div>
+
+  {% if subnets %}
+  <p class="muted small ipam-note">
+    Watch = ≥50% used, full = ≥80%. Point-to-point /30 links are marked
+    <span class="badge badge-muted">p2p</span> and count as healthy while both
+    addresses are in use. Subnets without ARP use routing-table capacity only, so
+    their free counts are estimates.
+  </p>
+  <div class="toolbar ipam-filter-bar" role="group" aria-label="Filter subnets">
+    <button type="button" class="chip active" data-filter="all" aria-pressed="true">All ({{ subnets|length }})</button>
+    <button type="button" class="chip" data-filter="warning" aria-pressed="false">Watch ({{ watch_count }})</button>
+    <button type="button" class="chip" data-filter="critical" aria-pressed="false">Full ({{ full_count }})</button>
+    <button type="button" class="chip" data-filter="noarp" aria-pressed="false">No ARP ({{ no_arp_count }})</button>
+    <span class="spacer"></span>
+    <input type="search" id="ipam-filter" aria-label="Filter subnets by address, VLAN, gateway, or device" placeholder="Filter subnets…">
+  </div>
+
+  <p class="ipam-scroll-hint">Swipe or scroll the table sideways for gateway and ARP age.</p>
+  <div class="ipam-table-scroll" role="region" aria-labelledby="ipam-subnets-title" tabindex="0">
+    <table>
+      <caption class="sr-only">Subnets ordered by utilisation risk</caption>
+      <thead>
+        <tr>
+          <th scope="col">Subnet</th>
+          <th scope="col">Utilization</th>
+          <th scope="col" class="ipam-num">Free</th>
+          <th scope="col">Gateway</th>
+          <th scope="col">ARP age</th>
+          <th scope="col" class="ipam-num">Devices</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for s in subnets %}
+        <tr class="ipam-subnet-row" data-status="{{ s.status }}" data-arp="{{ '1' if s.arp_last_seen else '0' }}"
+            data-search="{{ [s.cidr, s.vlan or '', s.gateway or '', s.vrf or '', s.source, s.devices|join(' ')]|join(' ')|lower }}">
+          <td>
+            <a class="ipam-subnet-link" href="/ipam/subnet/{{ s.cidr }}">{{ s.cidr }}</a>
+            {% if s.vlan or s.transit or (s.vrf and s.vrf != 'global') or s.routed_only or s.source in ('mgmt', 'reservations', 'arp_fallback') %}
+            <div class="ipam-badges">
+              {% if s.vlan %}<span class="badge badge-info">VLAN {{ s.vlan }}</span>{% endif %}
+              {% if s.transit %}<span class="badge badge-muted" title="Point-to-point link: both usable addresses are normally in use">p2p</span>{% endif %}
+              {% if s.vrf and s.vrf != 'global' %}<span class="badge badge-warning">VRF {{ s.vrf }}</span>{% endif %}
+              {% if s.routed_only %}<span class="badge badge-muted" title="Derived from a route prefix; no hosts seen">routed only</span>{% endif %}
+              {% if s.source == 'mgmt' %}<span class="badge badge-info" title="Only device management addresses have been seen">mgmt only</span>{% endif %}
+              {% if s.source == 'reservations' %}<span class="badge badge-muted" title="Exists because an IP in it is reserved">reservation only</span>{% endif %}
+              {% if s.source == 'arp_fallback' %}<span class="badge badge-stale" title="No matching route prefix; inferred as a /24">inferred /24</span>{% endif %}
+            </div>
+            {% endif %}
+          </td>
+          <td class="ipam-util">
+            <div class="ipam-util-top">
+              <span class="ipam-used">{{ s.known_ips }} / {{ s.capacity }}</span>
+              <span class="ipam-pct {{ 'transit' if s.transit and s.status == 'ok' else s.status }}">{{ s.utilization }}%</span>
+            </div>
+            <div class="util-bar" aria-hidden="true">
+              <span class="{{ 'transit' if s.transit and s.status == 'ok' else s.status }}" style="width: {{ [s.utilization, 100]|min }}%"></span>
+            </div>
+          </td>
+          <td class="ipam-num">
+            {% if s.arp_last_seen %}{{ s.free_ips }}
+            {% else %}<span class="muted" title="Estimated from route capacity — no ARP collected"><span class="sr-only">Estimated: </span>≈ {{ s.free_ips }}</span>{% endif %}
+          </td>
+          <td>
+            {% if s.gateway %}
+            <div class="ipam-gw">
+              <span class="mono">{{ s.gateway }}</span>
+              <span class="ipam-gw-src">{{ gateway_labels.get(s.gateway_source, s.gateway_source or '') }}</span>
+            </div>
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td class="ipam-fresh">
+            {% if s.arp_last_seen %}
+            <span class="badge badge-{{ 'ok' if (s.arp_age_minutes or 0) < 120 else 'stale' }}"
+                  title="ARP last collected {{ s.arp_last_seen }}">{{ s.arp_age_minutes if s.arp_age_minutes is not none else '—' }}m</span>
+            {% else %}
+            <span class="badge badge-stale">none</span>
+            {% endif %}
+          </td>
+          <td class="ipam-num">{{ s.device_count }}</td>
+        </tr>
+      {% endfor %}
+      <tr id="ipam-no-match" hidden>
+        <td colspan="6">
+          <div class="empty-state">
+            <div class="empty-title">No subnets match this filter.</div>
+            <div class="empty-hint">Clear the filter to see all {{ subnets|length }} subnets.
+              <button type="button" class="btn btn-ghost btn-mini" data-ipam-reset>Clear filters</button>
+            </div>
+          </div>
         </td>
-        <td><span class="badge badge-{{ d.severity }}">{{ d.severity }}</span></td>
       </tr>
-    {% endfor %}
-    </tbody>
-  </table>
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-title">No subnets yet</div>
+    <div class="empty-hint">Run the tracking and routing collection jobs to populate the address space.</div>
+  </div>
+  {% endif %}
+</section>
+
+{% if manual_reservations %}
+<section class="panel" aria-labelledby="ipam-manual-res-title">
+  <h2 id="ipam-manual-res-title">Manual reservations ({{ manual_reservations|length }})</h2>
+  <p class="muted small ipam-note">
+    Operator-created reservations stay out of the free pool until released. Manage
+    them from the subnet page.
+  </p>
+  <div class="ipam-table-scroll" role="region" aria-labelledby="ipam-manual-res-title" tabindex="0">
+    <table>
+      <caption class="sr-only">Manual IP reservations</caption>
+      <thead>
+        <tr><th scope="col">IP</th><th scope="col">Subnet</th><th scope="col">Reason</th><th scope="col">By</th><th scope="col">Comment</th></tr>
+      </thead>
+      <tbody>
+      {% for r in manual_reservations %}
+        <tr>
+          <td class="mono">{{ r.ip }}</td>
+          <td><a href="/ipam/subnet/{{ r.cidr }}" class="mono">{{ r.cidr }}</a></td>
+          <td><span class="badge badge-reserved">{{ r.reason|replace('_', ' ') }}</span></td>
+          <td>{{ r.reserved_by }}</td>
+          <td class="muted small">{{ r.comment or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endif %}
 
-<section class="panel">
-  <div class="ipam-toolbar">
-    <h2 style="margin:0;flex:1">Subnets ({{ subnets|length }})</h2>
-    <span class="chip active" data-filter="all">All</span>
-    <span class="chip" data-filter="ok">Healthy</span>
-    <span class="chip" data-filter="warning">Warning</span>
-    <span class="chip" data-filter="critical">Critical</span>
-    <input type="search" id="ipam-filter" aria-label="Filter subnets" placeholder="Filter subnets…">
+{% if expected_overlaps %}
+<details class="ipam-disclosure" id="expected-overlaps">
+  <summary>
+    <span class="ipam-chevron" aria-hidden="true">›</span>
+    <span class="ipam-disclosure-title">Expected FHRP overlaps ({{ expected_overlaps|length }})</span>
+    <span class="badge badge-info">informational</span>
+  </summary>
+  <div class="ipam-disclosure-body">
+    <p class="muted small ipam-note">
+      HSRP, VRRP and GLBP gateways share one address and one virtual MAC across
+      routers by design. These are not conflicts; expand “seen by” if a router
+      should not be serving the gateway.
+    </p>
+    <div class="ipam-table-scroll" role="region" aria-label="Expected FHRP overlaps" tabindex="0">
+      <table>
+        <caption class="sr-only">Expected FHRP virtual gateway overlaps</caption>
+        <thead>
+          <tr>
+            <th scope="col">IP</th>
+            <th scope="col">Virtual MAC</th>
+            <th scope="col" class="ipam-num">MACs</th>
+            <th scope="col" class="ipam-num">Claims</th>
+            <th scope="col">Seen by</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for d in expected_overlaps %}
+          <tr>
+            <td class="mono">{{ d.ip }}</td>
+            <td class="mono">{{ d.virtual_macs|join(', ') if d.virtual_macs else '—' }}</td>
+            <td class="ipam-num">{{ d.macs|length }}</td>
+            <td class="ipam-num">{{ d.claims|length }}</td>
+            <td>
+              <details class="rca-details">
+                <summary>{{ d.device_names|length }} device{{ '' if d.device_names|length == 1 else 's' }}</summary>
+                <ul class="ipam-device-list">
+                  {% for name in d.device_names[:40] %}<li>{{ name }}</li>{% endfor %}
+                  {% if d.device_names|length > 40 %}<li class="muted">+{{ d.device_names|length - 40 }} more</li>{% endif %}
+                </ul>
+              </details>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
-  <p class="muted small">Known = ARP ∪ device mgmt. Free = capacity − |known ∪ reserved|. Gateway via FHRP / local route / next-hop. ARP badge shows when each subnet's tables were last collected — free counts are only as current as that data.</p>
-  <div class="ipam-cards" id="ipam-cards">
-    {% for s in subnets %}
-    <a class="ipam-card {{ s.status }}" href="/ipam/subnet/{{ s.cidr }}"
-       data-status="{{ s.status }}" data-cidr="{{ s.cidr }}" data-vlan="{{ s.vlan or '' }}">
-      <div class="cidr">{{ s.cidr }}</div>
-      <div class="meta">
-        <span class="badge badge-muted">{{ s.mask }}</span>
-        <span class="badge badge-{{ 'info' if s.source == 'routes' else ('ok' if s.source in ('arp', 'mgmt') else 'muted') }}">{{ s.source }}</span>
-        {% if s.vlan %}<span class="badge badge-info">VLAN {{ s.vlan }}</span>{% endif %}
-        {% if s.route_protocol %}<span class="badge badge-muted">{{ s.route_protocol }}</span>{% endif %}
-        {% if s.vrf and s.vrf != 'global' %}<span class="badge badge-warning">VRF {{ s.vrf }}</span>{% endif %}
-        {% if s.arp_last_seen %}
-        <span class="badge badge-{{ 'ok' if s.arp_age_minutes < 120 else 'stale' }}"
-              title="ARP last collected {{ s.arp_last_seen }}">arp {{ s.arp_age_minutes }}m</span>
-        {% elif s.source in ('routes', 'arp', 'mgmt') %}
-        <span class="badge badge-stale" title="No ARP collected for this subnet yet">no arp</span>
-        {% endif %}
-      </div>
-      <div class="util-bar"><span class="{{ s.status }}" style="width: {{ [s.utilization, 100]|min }}%"></span></div>
-      <div class="stats">
-        <span title="ARP + mgmt / capacity">{{ s.known_ips }} / {{ s.capacity }} used</span>
-        <span title="Free IPs">{{ s.free_ips }} free</span>
-        <span title="Reservations">{{ s.reserved_count }} resv</span>
-      </div>
-      <div class="stats">
-        <span class="mono" title="Gateway ({{ s.gateway_source or 'unknown' }})">{{ s.gateway or 'no gw' }}</span>
-        <span title="ARP {{ s.arp_ips }} · mgmt {{ s.mgmt_ips }}">{{ s.device_count }} dev</span>
-        <span class="badge badge-{{ s.status }}">{{ s.utilization }}%</span>
-      </div>
-    </a>
-    {% endfor %}
-    {% if not subnets %}
-<div class="empty-state"><div class="empty-title">No ARP or route data yet — run User tracking and Routing collection jobs first.</div></div>
-    {% elif subnets and subnets|selectattr('routed_only', 'equalto', true)|list == subnets %}
-    <p class="muted">All subnets are routed-only (no ARP or mgmt hosts observed yet).</p>
-    {% endif %}
-  </div>
-</section>
-
-{% if reservations %}
-<section class="panel">
-  <h2>Reservations ({{ reservations|length }})</h2>
-  <table><caption class="sr-only">IPAM changes</caption>
-    <thead><tr><th>IP</th><th>CIDR</th><th>Reason</th><th>Source</th><th>By</th><th>Comment</th></tr></thead>
-    <tbody>
-    {% for r in reservations %}
-      <tr>
-        <td class="mono">{{ r.ip }}</td>
-        <td><a href="/ipam/subnet/{{ r.cidr }}" class="mono">{{ r.cidr }}</a></td>
-        <td><span class="badge badge-reserved">{{ r.reason }}</span></td>
-        <td><span class="badge badge-{{ 'info' if r.source == 'auto_learned' else 'muted' }}">{{ r.source }}</span></td>
-        <td>{{ r.reserved_by }}</td>
-        <td class="muted small">{{ r.comment or '' }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
+</details>
 {% endif %}
 
+{% if stale_duplicates %}
+<details class="ipam-disclosure" id="stale-claims">
+  <summary>
+    <span class="ipam-chevron" aria-hidden="true">›</span>
+    <span class="ipam-disclosure-title">Stale duplicate claims ({{ stale_duplicates|length }})</span>
+    <span class="badge badge-stale">expired ARP</span>
+  </summary>
+  <div class="ipam-disclosure-body">
+    <p class="muted small ipam-note">
+      Every claim for these addresses is older than the ARP expiry, so they are not
+      live conflicts. They clear when the next collection refreshes the ARP table.
+    </p>
+    <ul class="ipam-stale-list">
+      {% for d in stale_duplicates %}
+      <li>
+        <a class="mono" href="/ipam?q={{ d.ip|urlencode }}">{{ d.ip }}</a>
+        <span class="badge badge-stale">stale</span>
+        <span class="muted small">{{ d.claims|length }} claim{{ '' if d.claims|length == 1 else 's' }} from {{ d.device_names|join(', ') }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</details>
+{% endif %}
+
+{% if auto_reservations %}
+<details class="ipam-disclosure" id="auto-reservations">
+  <summary>
+    <span class="ipam-chevron" aria-hidden="true">›</span>
+    <span class="ipam-disclosure-title">Auto-learned reservations ({{ auto_reservations|length }})</span>
+    {% for group in auto_reservations|groupby('reason') %}
+    <span class="badge badge-muted">{{ 'Gateway' if group.grouper == 'gateway' else ('Local interface' if group.grouper == 'local_interface' else group.grouper|replace('_', ' ')) }} {{ group.list|length }}</span>
+    {% endfor %}
+  </summary>
+  <div class="ipam-disclosure-body">
+    <p class="muted small ipam-note">
+      Learned from local /32 routes and FHRP virtual gateways, and refreshed with
+      each collection. These addresses stay out of the free pool. There is nothing
+      to action here unless a learned reservation looks wrong.
+    </p>
+    <div class="ipam-table-scroll" role="region" aria-label="Auto-learned reservations" tabindex="0">
+      <table>
+        <caption class="sr-only">Auto-learned IP reservations</caption>
+        <thead>
+          <tr><th scope="col">IP</th><th scope="col">Subnet</th><th scope="col">Reason</th><th scope="col">Learned from</th></tr>
+        </thead>
+        <tbody>
+        {% for r in auto_reservations %}
+          <tr>
+            <td class="mono">{{ r.ip }}</td>
+            <td><a href="/ipam/subnet/{{ r.cidr }}" class="mono">{{ r.cidr }}</a></td>
+            <td><span class="badge badge-{{ 'info' if r.reason == 'gateway' else 'muted' }}">{{ 'Gateway' if r.reason == 'gateway' else ('Local interface' if r.reason == 'local_interface' else r.reason|replace('_', ' ')) }}</span></td>
+            <td class="muted small">{{ r.comment or '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
 {% endblock %}
+
 {% block scripts %}
 <script>
 (function () {
-  var cards = document.getElementById('ipam-cards');
-  if (!cards) return;
-  var filterInput = document.getElementById('ipam-filter');
-  var chips = document.querySelectorAll('.ipam-toolbar .chip');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.ipam-subnet-row'));
+  var input = document.getElementById('ipam-filter');
+  var empty = document.getElementById('ipam-no-match');
+  var count = document.getElementById('ipam-count');
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.ipam-filter-bar .chip'));
+  if (!rows.length || !input) return;
+  var total = rows.length;
   var statusFilter = 'all';
 
   function apply() {
-    var q = (filterInput && filterInput.value || '').toLowerCase();
-    cards.querySelectorAll('.ipam-card').forEach(function (el) {
-      var okStatus = statusFilter === 'all' || el.dataset.status === statusFilter;
-      var okText = !q || (el.dataset.cidr + ' ' + el.dataset.vlan).toLowerCase().indexOf(q) >= 0;
-      el.style.display = (okStatus && okText) ? '' : 'none';
+    var q = (input.value || '').trim().toLowerCase();
+    var shown = 0;
+    rows.forEach(function (row) {
+      var matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'noarp'
+          ? row.dataset.arp === '0'
+          : row.dataset.status === statusFilter);
+      var matchesText = !q || (row.dataset.search || '').indexOf(q) !== -1;
+      var show = matchesStatus && matchesText;
+      row.hidden = !show;
+      if (show) shown += 1;
     });
+    if (empty) empty.hidden = shown !== 0;
+    if (count) {
+      count.textContent = shown === total
+        ? 'Showing all ' + total
+        : 'Showing ' + shown + ' of ' + total;
+    }
   }
+
   chips.forEach(function (chip) {
     chip.addEventListener('click', function () {
-      chips.forEach(function (c) { c.classList.remove('active'); });
+      chips.forEach(function (c) {
+        c.classList.remove('active');
+        c.setAttribute('aria-pressed', 'false');
+      });
       chip.classList.add('active');
+      chip.setAttribute('aria-pressed', 'true');
       statusFilter = chip.dataset.filter;
       apply();
     });
   });
-  if (filterInput) filterInput.addEventListener('input', apply);
+
+  input.addEventListener('input', apply);
+
+  var reset = document.querySelector('[data-ipam-reset]');
+  if (reset) reset.addEventListener('click', function () {
+    input.value = '';
+    var all = chips.filter(function (c) { return c.dataset.filter === 'all'; })[0];
+    if (all) all.click();
+    input.focus();
+  });
 })();
 </script>
 {% endblock %}

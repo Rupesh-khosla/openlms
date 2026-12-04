@@ -24,13 +24,14 @@
     </span></div>
     <div class="stat-line"><span class="muted">Free IPs</span><span class="val">{{ detail.free_ips }}</span></div>
     <div class="stat-line"><span class="muted">Reserved</span><span class="val">{{ detail.reserved_count }}</span></div>
-    <div class="stat-line"><span class="muted">Utilization</span><span class="val">{{ detail.utilization }}%</span></div>
+    <div class="stat-line"><span class="muted">Utilization</span><span class="val">{{ detail.utilization }}%
+      {% if detail.transit %}<span class="badge badge-muted" title="Point-to-point link: both usable addresses are normally in use">p2p</span>{% endif %}</span></div>
     <div class="stat-line"><span class="muted">VLAN</span><span class="val">{{ detail.vlan or '—' }}</span></div>
     <div class="stat-line"><span class="muted">Gateway</span><span class="val mono">{{ detail.gateway or '—' }}</span></div>
     {% if detail.gateway_source %}<div class="stat-line"><span class="muted">GW source</span><span class="small">{{ detail.gateway_source }}</span></div>{% endif %}
     <div class="stat-line"><span class="muted">Source</span><span class="small">{{ detail.source }}</span></div>
     <div class="util-bar" style="margin-top:12px">
-      <span class="{{ 'critical' if detail.utilization >= 80 else ('warning' if detail.utilization >= 50 else 'ok') }}"
+      <span class="{{ 'transit' if detail.transit and detail.status == 'ok' else detail.status }}"
             style="width: {{ [detail.utilization, 100]|min }}%"></span>
     </div>
 
@@ -162,7 +163,9 @@
             <td class="mono">{{ e.location or '—' }}</td>
           </tr>
         {% endfor %}
+        {% if not detail.entries %}
 <tr><td colspan="7"><div class="empty-state"><div class="empty-title">No known addresses in this subnet.</div></div></td></tr>
+        {% endif %}
         </tbody>
       </table>
     </section>

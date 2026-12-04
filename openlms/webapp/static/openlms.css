@@ -174,7 +174,8 @@ form.inline button { vertical-align: middle; }
 .toolbar .chip {
   display: inline-block; padding: 4px 12px; border-radius: var(--radius-pill);
   border: 1px solid transparent; background: var(--btn-secondary-bg);
-  color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-semibold);
+  color: var(--text-muted); font-family: inherit;
+  font-size: var(--text-sm); font-weight: var(--weight-semibold);
   cursor: pointer; text-decoration: none; line-height: var(--leading-normal);
   transition: var(--transition-colors);
 }
@@ -357,25 +358,13 @@ pre.code, pre.diff {
 .notif-banner.ok { background: var(--ok-fill); }
 .notif-banner.err { background: var(--crit-fill); }
 
-/* --- IPAM subnet cards --- */
-.ipam-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 14px; }
-.ipam-card {
-  background: var(--bg-panel); border: 1px solid var(--panel-border); border-radius: var(--card-radius);
-  padding: 16px 18px; cursor: pointer; transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-  position: relative; overflow: hidden;
-}
-.ipam-card:hover { border-color: var(--accent); transform: translateY(-2px); }
-.ipam-card.critical { border-left: 3px solid var(--crit); }
-.ipam-card.warning { border-left: 3px solid var(--warn); }
-.ipam-card.ok { border-left: 3px solid var(--ok); }
-.ipam-card .cidr { font-family: var(--mono); font-size: var(--text-lg); font-weight: var(--weight-bold); color: var(--text); }
-.ipam-card .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.ipam-card .stats { display: flex; justify-content: space-between; margin-top: 10px; font-size: var(--text-sm); color: var(--text-muted); }
+/* --- IPAM utilisation bar (subnet table + subnet detail) --- */
 .util-bar { height: 6px; background: var(--bg-sunken); border-radius: var(--radius-pill); overflow: hidden; margin-top: 10px; }
 .util-bar > span { display: block; height: 100%; border-radius: var(--radius-pill); }
 .util-bar > span.ok { background: var(--ok); }
 .util-bar > span.warning { background: var(--warn); }
 .util-bar > span.critical { background: var(--crit); }
+.util-bar > span.transit { background: var(--status-neutral); }
 
 /* --- IP grid (phpIPAM-style) --- */
 .ip-grid {
@@ -817,7 +806,6 @@ img, svg { max-width: 100%; }
   .tabs a { font-size: 13px; padding: 7px 16px; }
   .grid-2 { gap: 22px; }
   .tiles { gap: 16px; margin-bottom: 22px; }
-  .ipam-cards { gap: 18px; }
   .ip-cell { font-size: 12px; min-height: 46px; }
   pre.code, pre.diff { font-size: 13px; }
 }
