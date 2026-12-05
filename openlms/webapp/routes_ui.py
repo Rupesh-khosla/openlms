@@ -1006,9 +1006,9 @@ def syslog_page(
         from ..services.settings import get_setting_int
         archive_dir = config.SYSLOG_ARCHIVE_DIR
         try:
-            archive_path = str(archive_dir.relative_to(config.BASE_DIR))
+            archive_path = archive_dir.relative_to(config.BASE_DIR).as_posix()
         except ValueError:
-            archive_path = str(archive_dir)
+            archive_path = archive_dir.as_posix()
         return render(request, "syslog.html", {
             "messages": msgs,
             "devices": devices,
