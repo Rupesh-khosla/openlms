@@ -8,6 +8,7 @@ from collections import defaultdict
 from datetime import timedelta
 import hashlib
 import logging
+import re
 import time
 from pathlib import Path
 
@@ -35,6 +36,19 @@ log = logging.getLogger("openlms.webapp")
 def _is_operator(user: User) -> bool:
     """Admin or operator may change state; viewers are read-only."""
     return user.role in ("admin", "operator")
+
+
+_DEVICE_TABS = ("overview", "interfaces", "neighbors", "spanning-tree",
+                "config", "syslog", "alerts")
+_SYSLOG_BANDS = ("", "critical", "warning", "info", "debug")
+_SEVERITY_RANK = {"critical": 0, "warning": 1, "info": 2}
+
+
+def _natural_key(value: str):
+    """Sort port names naturally: Gi1/0/2 before Gi1/0/10."""
+    return [int(part) if part.isdigit() else part.lower()
+            for part in re.split(r"(\d+)", value or "")]
+
 
 _WEBAPP_DIR = Path(__file__).resolve().parent
 
@@ -413,11 +427,11 @@ def device_sync(request: Request, device_id: int):
 
 @router.post("/devices/{device_id}/credentials")
 def device_update_credentials(request: Request, device_id: int,
-                              username: str = Form(...), password: str = Form(...),
+                              username: str = Form(...), password: str = Form(""),
                               enable_password: str = Form(""),
                               driver: str = Form("auto")):
     user = login_required(request)
-    if user.role == "viewer":
+    if user.role not in ("admin", "operator"):
         return RedirectResponse(f"/devices/{device_id}", status_code=303)
     from ..security import encrypt_secret as es
     with SessionLocal() as session:
@@ -427,17 +441,26 @@ def device_update_credentials(request: Request, device_id: int,
         # Update driver
         if driver in ("auto", "ssh", "telnet"):
             device.driver = driver
-        # Create or update credential
-        cred_name = f"device-{device_id}"
-        cred = session.query(Credential).filter_by(name=cred_name).first()
+        # Update or create the device's own credential. Blank password fields
+        # mean "keep the current secret"; secrets are never echoed back.
+        cred = device.credential
+        if cred is None:
+            cred = session.query(Credential).filter_by(
+                name=f"device-{device.mgmt_ip}").first()
         if cred:
             cred.username = username
-            cred.password_encrypted = es(password)
+            if password:
+                cred.password_encrypted = es(password)
             if enable_password:
                 cred.enable_password_encrypted = es(enable_password)
         else:
+            if not password:
+                return RedirectResponse(
+                    f"/devices/{device_id}?tab=overview&cred=password_required",
+                    status_code=303,
+                )
             cred = Credential(
-                name=cred_name, username=username,
+                name=f"device-{device.mgmt_ip}", username=username,
                 password_encrypted=es(password),
                 enable_password_encrypted=es(enable_password) if enable_password else None,
             )
@@ -445,7 +468,8 @@ def device_update_credentials(request: Request, device_id: int,
             session.flush()
         device.credential_id = cred.id
         session.commit()
-    return RedirectResponse(f"/devices/{device_id}", status_code=303)
+    return RedirectResponse(
+        f"/devices/{device_id}?tab=overview&cred=saved", status_code=303)
 
 
 @router.post("/devices/{device_id}/delete")
@@ -462,27 +486,117 @@ def device_delete(request: Request, device_id: int):
 
 
 @router.get("/devices/{device_id}", response_class=HTMLResponse)
-def device_detail(request: Request, device_id: int):
+def device_detail(request: Request, device_id: int, tab: str = "overview",
+                  sev: str = "", iface: str = "all"):
     user = login_required(request)
+    active_tab = tab if tab in _DEVICE_TABS else "overview"
+    sev = sev if sev in _SYSLOG_BANDS else ""
+    iface = iface if iface in ("all", "up", "down") else "all"
+
     with SessionLocal() as session:
         device = session.get(Device, device_id)
         if not device:
             return RedirectResponse("/devices", status_code=303)
+
         versions = (session.query(ConfigVersion)
                     .filter_by(device_id=device.id)
                     .order_by(ConfigVersion.version.desc()).limit(20).all())
-        stp = list(device.stp_instances)
-        
-        # Get recent alerts for this device
-        from ..db import Alert
-        alerts = (session.query(Alert)
-                  .filter(Alert.device_id == device.id)
-                  .order_by(Alert.opened_at.desc())
-                  .limit(20).all())
-        
+        version_count = (session.query(func.count(ConfigVersion.id))
+                         .filter_by(device_id=device.id).scalar() or 0)
+        stp = sorted(device.stp_instances, key=lambda s: s.vlan or 0)
+        interfaces = sorted(device.interfaces, key=lambda i: _natural_key(i.name))
+        neighbors = sorted(device.neighbors, key=lambda n: _natural_key(n.local_port))
+
+        if_total = len(interfaces)
+        if_up = sum(1 for i in interfaces if i.oper_status == "up")
+        if_down = if_total - if_up
+        if_admin_down = sum(1 for i in interfaces if i.admin_status == "down")
+        if iface == "up":
+            shown_interfaces = [i for i in interfaces if i.oper_status == "up"]
+        elif iface == "down":
+            shown_interfaces = [i for i in interfaces if i.oper_status != "up"]
+        else:
+            shown_interfaces = interfaces
+
+        from ..services import syslog as syslogsvc
+        syslog_base = (session.query(func.count(SyslogMessage.id))
+                       .filter(SyslogMessage.device_id == device.id))
+        syslog_counts = {
+            "total": syslog_base.scalar() or 0,
+            "critical": syslog_base.filter(
+                SyslogMessage.severity.isnot(None),
+                SyslogMessage.severity <= 2).scalar() or 0,
+            "warning": syslog_base.filter(
+                SyslogMessage.severity >= 3,
+                SyslogMessage.severity <= 4).scalar() or 0,
+            "info": syslog_base.filter(
+                SyslogMessage.severity >= 5,
+                SyslogMessage.severity <= 6).scalar() or 0,
+            "debug": syslog_base.filter(SyslogMessage.severity == 7).scalar() or 0,
+            "last_24h": syslog_base.filter(
+                SyslogMessage.received_at >= utcnow() - timedelta(hours=24)
+            ).scalar() or 0,
+        }
+        syslog_preview = syslogsvc.list_messages(
+            session, device_id=device.id, limit=8)
+        syslog_messages = []
+        if active_tab == "syslog":
+            syslog_messages = syslogsvc.list_messages(
+                session, device_id=device.id, severity=sev or None, limit=50)
+
+        open_alerts = (session.query(Alert)
+                       .filter(Alert.device_id == device.id,
+                               Alert.status.in_(("active", "acknowledged")))
+                       .order_by(Alert.opened_at.desc()).limit(50).all())
+        # Stable sort: critical first, then the query's newest-first order.
+        open_alerts.sort(key=lambda a: _SEVERITY_RANK.get(a.severity, 3))
+        cleared_alerts = (session.query(Alert)
+                          .filter(Alert.device_id == device.id,
+                                  Alert.status == "cleared")
+                          .order_by(Alert.opened_at.desc()).limit(15).all())
+        open_alert_count = (session.query(func.count(Alert.id))
+                            .filter(Alert.device_id == device.id,
+                                    Alert.status.in_(("active", "acknowledged")))
+                            .scalar() or 0)
+        open_critical_count = (session.query(func.count(Alert.id))
+                               .filter(Alert.device_id == device.id,
+                                       Alert.status.in_(("active", "acknowledged")),
+                                       Alert.severity == "critical")
+                               .scalar() or 0)
+
+        stp_updated = max(
+            (s.updated_at for s in stp if s.updated_at), default=None)
+
+        notice = request.query_params.get("cred")
+        if notice not in ("saved", "password_required"):
+            notice = ""
+
         return render(request, "device_detail.html", {
-            "device": device, "versions": versions, "stp": stp,
-            "alerts": alerts,
+            "device": device,
+            "credential": device.credential,
+            "versions": versions,
+            "version_count": version_count,
+            "stp": stp,
+            "stp_updated": stp_updated,
+            "stp_roots": sum(1 for s in stp if s.is_root),
+            "interfaces": shown_interfaces,
+            "if_total": if_total,
+            "if_up": if_up,
+            "if_down": if_down,
+            "if_admin_down": if_admin_down,
+            "iface": iface,
+            "neighbors": neighbors,
+            "syslog_messages": syslog_messages,
+            "syslog_preview": syslog_preview,
+            "syslog_counts": syslog_counts,
+            "syslog_port": config.SYSLOG_PORT,
+            "sev": sev,
+            "open_alerts": open_alerts,
+            "cleared_alerts": cleared_alerts,
+            "open_alert_count": open_alert_count,
+            "open_critical_count": open_critical_count,
+            "active_tab": active_tab,
+            "cred_notice": notice,
         }, user)
 
 

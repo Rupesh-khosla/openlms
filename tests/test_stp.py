@@ -311,7 +311,7 @@ def test_device_detail_stp_table_columns(client, seeded):
     from openlms.db import Device, SessionLocal
     with SessionLocal() as session:
         did = session.query(Device).filter_by(name="core-sw-01").first().id
-    r = client.get(f"/devices/{did}")
+    r = client.get(f"/devices/{did}?tab=spanning-tree")
     assert r.status_code == 200
     assert "Root cost" in r.text
     assert "Updated" in r.text

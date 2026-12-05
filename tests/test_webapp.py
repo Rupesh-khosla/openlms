@@ -441,6 +441,123 @@ def test_device_detail_page(seeded, client):
     assert b"core-sw-01" in r.content
 
 
+def test_device_detail_discloses_one_section_at_a_time(seeded, client):
+    dev_id = _device_id("core-sw-01")
+    overview = client.get(f"/devices/{dev_id}")
+    assert overview.status_code == 200
+    assert 'class="tabs device-tabs"' in overview.text
+    assert "Facts" in overview.text
+    assert "Recent syslog" in overview.text
+    # The STP table belongs to its own tab, not the default overview.
+    assert "Root cost" not in overview.text
+
+    stp = client.get(f"/devices/{dev_id}?tab=spanning-tree")
+    assert stp.status_code == 200
+    assert "Root cost" in stp.text
+    assert "Facts" not in stp.text
+
+    # Unknown tabs fall back to the overview instead of rendering nothing.
+    fallback = client.get(f"/devices/{dev_id}?tab=not-a-tab")
+    assert fallback.status_code == 200
+    assert "Facts" in fallback.text
+    assert "Root cost" not in fallback.text
+
+
+def test_device_detail_syslog_is_device_scoped(seeded, client):
+    from openlms.services.syslog import ingest_line
+    dev_id = _device_id("core-sw-01")
+    ingest_line("%SYS-2-CRITMARK: core critical marker", source_ip="10.10.0.2")
+    ingest_line("%SYS-6-INFOMARK: core info marker", source_ip="10.10.0.2")
+    ingest_line("%SYS-2-CRITMARK: other critical marker", source_ip="10.10.0.11")
+
+    r = client.get(f"/devices/{dev_id}?tab=syslog")
+    assert r.status_code == 200
+    assert "core critical marker" in r.text
+    assert "core info marker" in r.text
+    assert "other critical marker" not in r.text
+    assert f"/syslog?device_id={dev_id}" in r.text
+
+    r = client.get(f"/devices/{dev_id}?tab=syslog&sev=critical")
+    assert r.status_code == 200
+    assert "core critical marker" in r.text
+    assert "core info marker" not in r.text
+    assert "other critical marker" not in r.text
+
+
+def test_device_detail_never_echoes_credentials(seeded, client):
+    from openlms.db import Device, SessionLocal
+    from openlms.security import decrypt_secret
+    with SessionLocal() as session:
+        device = session.query(Device).filter_by(name="core-sw-01").first()
+        assert device.credential is not None
+        dev_id = device.id
+        token = device.credential.password_encrypted
+        original = decrypt_secret(token)
+
+    r = client.get(f"/devices/{dev_id}")
+    assert r.status_code == 200
+    assert token not in r.text
+    assert original not in r.text
+    assert "Leave blank to keep current" in r.text
+
+    r = client.post(
+        f"/devices/{dev_id}/credentials",
+        data={"username": "netops", "password": "",
+              "enable_password": "", "driver": "telnet"},
+        follow_redirects=True,
+    )
+    assert r.status_code == 200
+    assert "Credentials saved." in r.text
+
+    with SessionLocal() as session:
+        device = session.get(Device, dev_id)
+        assert device.credential.username == "netops"
+        assert decrypt_secret(device.credential.password_encrypted) == original
+
+
+def test_device_detail_credentials_are_admin_operator_only(seeded, client):
+    from openlms.db import Device, SessionLocal, User
+    from openlms.security import hash_password
+    dev_id = _device_id("core-sw-01")
+    with SessionLocal() as session:
+        user = session.query(User).filter_by(username="_cred_viewer").first()
+        if user is None:
+            session.add(User(username="_cred_viewer",
+                             password_hash=hash_password("Passw0rd!1"),
+                             role="viewer"))
+            session.commit()
+        before = session.get(Device, dev_id).credential.username
+    try:
+        client.cookies.clear()
+        r = client.post("/api/auth/login",
+                        json={"username": "_cred_viewer",
+                              "password": "Passw0rd!1"})
+        assert r.status_code == 200, r.text
+
+        page = client.get(f"/devices/{dev_id}")
+        assert page.status_code == 200
+        assert "Credentials are managed by an administrator." in page.text
+        assert "Update credentials" not in page.text
+        assert f'action="/devices/{dev_id}/credentials"' not in page.text
+
+        # The endpoint itself is gated, not just the form.
+        r = client.post(
+            f"/devices/{dev_id}/credentials",
+            data={"username": "hijack", "password": "hijack",
+                  "enable_password": "", "driver": "telnet"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        with SessionLocal() as session:
+            assert session.get(Device, dev_id).credential.username == before
+    finally:
+        with SessionLocal() as session:
+            user = session.query(User).filter_by(username="_cred_viewer").first()
+            if user is not None:
+                session.delete(user)
+                session.commit()
+
+
 def _meta_interval(html: bytes) -> str:
     import re
     m = re.search(rb'name="auto-refresh-interval"\s+content="([^"]*)"', html)

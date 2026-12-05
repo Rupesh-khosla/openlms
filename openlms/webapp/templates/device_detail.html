@@ -1,157 +1,64 @@
 {% extends "base.html" %}
 {% set nav = "devices" %}
 {% block title %}{{ device.name }} — OpenLMS{% endblock %}
+{# Forms, disclosures and RCA cards keep their state while an operator works. #}
+{% block soft_refresh %}off{% endblock %}
 {% block page_title %}{{ device.name }}{% endblock %}
 {% block page_actions %}
   <span class="badge badge-{{ 'ok' if device.status == 'up' else ('critical' if device.status == 'down' else 'muted') }}" data-field="status">{{ device.status }}</span>
   <span class="badge badge-info">{{ device.platform }}</span>
-  <span class="badge badge-muted">{{ device.source }}</span>
+  <a class="btn btn-mini" href="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">Refresh</a>
 {% endblock %}
 {% block content %}
-<section class="panel">
-  <h2>Facts</h2>
-  <div class="facts">
-    <div><span class="muted">Management IP</span><span class="mono">{{ device.mgmt_ip }}</span></div>
-    <div><span class="muted">Model</span><span>{{ device.model or '—' }}</span></div>
-    <div><span class="muted">Serial</span><span class="mono">{{ device.serial or '—' }}</span></div>
-    <div><span class="muted">OS version</span><span class="mono">{{ device.os_version or '—' }}</span></div>
-    <div><span class="muted">Image</span><span class="mono small">{{ device.os_image or '—' }}</span></div>
-    <div><span class="muted">Uptime</span><span>{{ device.uptime or '—' }}</span></div>
-    <div><span class="muted">Role / Site</span>{% include "partials/device_role.html" %}</div>
-    <div><span class="muted">Last poll</span><span>{{ device.last_polled or 'never' }}</span></div>
-    <div><span class="muted">Last backup</span><span>{{ device.last_backup or 'never' }}</span></div>
-  </div>
-</section>
 
-<section class="panel">
-  <h2>Credentials & Connection</h2>
-  <form method="post" action="/devices/{{ device.id }}/credentials">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Connection type
-      <select name="driver">
-        <option value="telnet" {{ 'selected' if device.driver == 'telnet' }}>Telnet</option>
-      </select>
-    </label>
-    <label>Username <input name="username" value="{{ device.credential.username if device.credential else '' }}" required></label>
-    <label>Password <input name="password" type="password" value="{{ device.credential.password_encrypted if device.credential else '' }}" required></label>
-    <label>Enable password <input name="enable_password" type="password" value="{{ device.credential.enable_password_encrypted if device.credential else '' }}"></label>
-    <button class="btn btn-primary" type="submit">Save credentials</button>
-  </form>
-  <p class="muted small">Credentials are stored encrypted. Changing them here updates this device only.</p>
-</section>
+{% set sev_names = {0: "emerg", 1: "alert", 2: "crit", 3: "err", 4: "warning", 5: "notice", 6: "info", 7: "debug"} %}
+{% set sev_cls = {0: "sev-crit", 1: "sev-crit", 2: "sev-crit", 3: "sev-err", 4: "sev-warning", 5: "sev-notice", 6: "sev-info", 7: "sev-debug"} %}
+{% set kind_labels = {
+  "device_down": "Device down",
+  "interface_down": "Interface down",
+  "high_cpu": "High CPU",
+  "high_mem": "High memory",
+  "high_memory": "High memory",
+  "config_change": "Config change",
+  "stp_root_change": "STP root change",
+  "stp_priority_change": "STP priority change",
+  "stp_tcn_burst": "STP topology change",
+  "syslog_error": "Syslog error",
+  "ipam_duplicate_ip": "Duplicate IP",
+  "duplicate_ip": "Duplicate IP",
+} %}
+{% set status_cls = {"active": "info", "acknowledged": "warning", "cleared": "ok"} %}
+{% set base_url = '/devices/' ~ device.id %}
 
-<div class="grid-2">
-  <section class="panel">
-    <h2>Interfaces ({{ device.interfaces|length }})</h2>
-    <table><caption class="sr-only">Interfaces</caption>
-      <thead><tr><th>Port</th><th>Description</th><th>Admin</th><th>Oper</th><th>VLAN</th><th>Mode</th></tr></thead>
-      <tbody>
-      {% for i in device.interfaces %}
-        <tr>
-          <td class="mono">{{ i.name }}</td>
-          <td>{{ i.description or '—' }}</td>
-          <td><span class="badge badge-{{ 'ok' if i.admin_status == 'up' else 'muted' }}">{{ i.admin_status }}</span></td>
-          <td><span class="badge badge-{{ 'ok' if i.oper_status == 'up' else 'critical' }}">{{ i.oper_status }}</span></td>
-          <td>{{ i.vlan or '—' }}</td>
-          <td>{{ i.mode }}</td>
-        </tr>
-      {% endfor %}
-    <tr><td colspan="6"><div class="empty-state"><div class="empty-title">No interfaces discovered.</div><div class="empty-hint">Run interface collection or check SNMP access.</div></div></td></tr>
-      </tbody>
-    </table>
-  </section>
+{% macro tab_link(key, label, count=None) -%}
+<a href="{{ base_url }}?tab={{ key }}" class="{{ 'active' if active_tab == key }}"{% if active_tab == key %} aria-current="page"{% endif %}>{{ label }}{% if count is not none %}<span class="tab-count">{{ count }}</span>{% endif %}</a>
+{%- endmacro %}
 
-  <section class="panel">
-    <h2>CDP Neighbors ({{ device.neighbors|length }})</h2>
-    <table><caption class="sr-only">Neighbors</caption>
-      <thead><tr><th>Local port</th><th>Neighbor</th><th>Remote port</th><th>IP</th></tr></thead>
-      <tbody>
-      {% for n in device.neighbors %}
-        <tr>
-          <td class="mono">{{ n.local_port }}</td>
-          <td>{{ n.neighbor_name }}</td>
-          <td class="mono">{{ n.neighbor_port or '' }}</td>
-          <td class="mono">{{ n.neighbor_ip or '' }}</td>
-        </tr>
-      {% endfor %}
-    <tr><td colspan="4"><div class="empty-state"><div class="empty-title">No CDP neighbors discovered.</div><div class="empty-hint">Neighbors appear after CDP/LLDP collection runs.</div></div></td></tr>
-      </tbody>
-    </table>
-  </section>
-
-  <section class="panel">
-    <h2>Spanning-tree ({{ stp|length }} VLANs)</h2>
-    {% if stp %}
-    <table><caption class="sr-only">STP status per VLAN</caption>
-      <thead><tr><th>VLAN</th><th>Root MAC</th><th>Root prio</th><th>Root cost</th><th>Local prio</th><th>Root?</th><th>Root port</th><th>Updated</th><th>TCs</th></tr></thead>
-      <tbody>
-      {% for s in stp|sort(attribute='vlan') %}
-        <tr>
-          <td>{{ s.vlan }}</td>
-          <td class="mono">{{ s.root_mac or '—' }}</td>
-          <td>{{ s.root_priority if s.root_priority is not none else '—' }}</td>
-          <td>{{ s.root_cost if s.root_cost is not none else '—' }}</td>
-          <td>{{ s.local_priority if s.local_priority is not none else '—' }}</td>
-          <td>{{ '✔' if s.is_root else '' }}</td>
-          <td class="mono">{{ s.root_port or '—' }}</td>
-          <td>{{ s.updated_at.strftime('%m-%d %H:%M') if s.updated_at else '—' }}</td>
-          <td>{{ s.topology_changes }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    {% else %}<p class="muted">No STP data (router/firewall or not yet collected).</p>{% endif %}
-  </section>
-
-  <section class="panel">
-    <h2>Config versions</h2>
-    {% if versions %}
-    <table><caption class="sr-only">Config versions</caption>
-      <thead><tr><th>Version</th><th>Source</th><th>±Lines</th><th>Recorded</th><th></th></tr></thead>
-      <tbody>
-      {% for v in versions %}
-        <tr>
-          <td>v{{ v.version }}</td>
-          <td>{{ v.source }}</td>
-          <td>{{ v.changed_lines }}</td>
-          <td class="muted">{{ v.recorded_at | utc_to_local('%Y-%m-%d %H:%M') }}</td>
-          <td>
-            <a class="btn btn-mini" href="/configs/view?version_id={{ v.id }}">View</a>
-            {% if not loop.first %}
-            <a class="btn btn-mini" href="/configs/diff?a={{ versions[loop.index0 - 1].id }}&b={{ v.id }}">Diff vs newer</a>
-            {% endif %}
-          </td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    {% else %}<p class="muted">No configs archived yet.</p>{% endif %}
-  </section>
+{% macro empty_state(title, hint) -%}
+<div class="empty-state empty-compact">
+  <div class="empty-title">{{ title }}</div>
+  <div class="empty-hint">{{ hint }}</div>
 </div>
+{%- endmacro %}
 
-<!-- Root Cause Analysis Panel -->
-{% if alerts %}
-<section class="panel">
-  <h2>Root Cause Analysis ({{ alerts|length }} recent alerts)</h2>
-  {% for alert in alerts[:5] %}
-  <div class="rca-panel" data-alert-id="{{ alert.id }}">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <span class="badge badge-{{ 'ok' if alert.severity == 'info' else ('warning' if alert.severity == 'warning' else 'critical') }}">{{ alert.severity }}</span>
-        <span class="mono">{{ alert.kind }}</span>
-        <span class="muted">{{ alert.opened_at | utc_to_local('%Y-%m-%d %H:%M') }}</span>
-        {% if alert.device_id %}<a class="muted" href="/devices/{{ alert.device_id }}">device #{{ alert.device_id }}</a>{% endif %}
-      </div>
-      <div>
-        <button class="btn btn-mini rca-refresh-btn" data-alert-id="{{ alert.id }}">
-          Refresh RCA
-        </button>
-      </div>
+{% macro alert_rca(a) %}
+<details class="alert-rca" data-alert-id="{{ a.id }}">
+  <summary>
+    <span class="badge badge-{{ a.severity }}">{{ a.severity }}</span>
+    <span class="badge badge-{{ status_cls.get(a.status, 'muted') }}">{{ a.status }}</span>
+    <span class="alert-rca-kind">{{ kind_labels.get(a.kind, a.kind) }}</span>
+    <span class="alert-rca-msg">{{ a.message }}</span>
+    <span class="muted small alert-rca-time">{{ a.opened_at | utc_to_local('%m-%d %H:%M') }}</span>
+    <span class="rca-caret" aria-hidden="true">›</span>
+  </summary>
+  <div class="rca-panel">
+    <div class="rca-actions">
+      <span class="muted small">Root cause analysis</span>
+      <button class="btn btn-mini rca-refresh-btn" type="button" data-alert-id="{{ a.id }}">Refresh RCA</button>
     </div>
-    
-    <div class="rca-content" id="rca-content-{{ alert.id }}">
-      {% if alert.finding_status == 'complete' and alert.enriched_finding %}
-        {% set f = alert.enriched_finding %}
+    <div class="rca-content" id="rca-content-{{ a.id }}">
+      {% if a.finding_status == 'complete' and a.enriched_finding %}
+        {% set f = a.enriched_finding %}
         {% set d = f.details or {} %}
         {% set conc = f.conclusion or {} %}
         <div class="rca-finding">
@@ -162,26 +69,18 @@
               {% set eq = (d.evidence_quality * 100)|round|int %}
               <span class="badge badge-{{ 'ok' if eq >= 70 else ('warning' if eq >= 40 else 'critical') }}">evidence {{ eq }}%</span>
             {% endif %}
-            {% if d.reboot_suspected %}
-              <span class="badge badge-warning">reboot suspected</span>
-            {% endif %}
-            {% if d.engine %}
-              <span class="badge badge-muted" title="{{ d.engine }}">engine v2</span>
-            {% endif %}
+            {% if d.reboot_suspected %}<span class="badge badge-warning">reboot suspected</span>{% endif %}
+            {% if d.engine %}<span class="badge badge-muted" title="{{ d.engine }}">engine v2</span>{% endif %}
             {% if d.correlation and d.correlation.temporal and d.correlation.temporal.is_storm %}
               <span class="badge badge-warning">alert storm</span>
             {% endif %}
-            {% if d.blast_radius %}
-              <span class="badge badge-critical">blast {{ d.blast_radius|length }}</span>
-            {% endif %}
+            {% if d.blast_radius %}<span class="badge badge-critical">blast {{ d.blast_radius|length }}</span>{% endif %}
             {% if d.llm_enhanced %}
               <span class="badge badge-muted">{{ 'evidence narrative' if d.llm_provider == 'deterministic' else ('LLM: ' + d.llm_provider) if d.llm_provider else 'LLM enhanced' }}</span>
             {% endif %}
           </div>
 
-          {% if f.summary %}
-            <div class="summary">{{ f.summary }}</div>
-          {% endif %}
+          {% if f.summary %}<div class="summary">{{ f.summary }}</div>{% endif %}
 
           {% if conc %}
             <div class="rca-conclusion">
@@ -204,7 +103,7 @@
           {% endif %}
 
           {% if d.hypotheses %}
-            <details class="rca-details" open>
+            <details class="rca-details">
               <summary>Ranked hypotheses ({{ d.hypotheses|length }})</summary>
               {% for h in d.hypotheses %}
                 <div class="rca-hyp-item">
@@ -272,21 +171,12 @@
             <div class="rca-rationale"><strong>Rationale:</strong> {{ d.llm_rationale }}</div>
           {% endif %}
 
-          {% if d %}
-            <details class="rca-details">
-              <summary>Show details</summary>
-              <pre>{{ d | tojson(indent=2) }}</pre>
-            </details>
-          {% endif %}
-
           {% if f.recommendation %}
-            <div class="rca-rec">
-              <strong>Recommendation:</strong> {{ f.recommendation }}
-            </div>
+            <div class="rca-rec"><strong>Recommendation:</strong> {{ f.recommendation }}</div>
           {% endif %}
 
           {% if f.timeline %}
-            <details class="rca-details" open>
+            <details class="rca-details">
               <summary>Timeline ({{ f.timeline|length }} events)</summary>
               {% for event in f.timeline %}
                 <div class="rca-timeline-row">
@@ -298,35 +188,392 @@
             </details>
           {% endif %}
         </div>
-      {% elif alert.finding_status == 'pending' %}
+      {% elif a.finding_status == 'pending' %}
         <div class="rca-state">
           <div class="spinner"></div>
           <div>Analyzing root cause...</div>
-          <button class="btn btn-mini rca-refresh-btn" data-alert-id="{{ alert.id }}" style="margin-top: 8px;">Retry</button>
+          <button class="btn btn-mini rca-refresh-btn" type="button" data-alert-id="{{ a.id }}" style="margin-top: 8px;">Retry</button>
         </div>
-      {% elif alert.finding_status == 'skipped' %}
+      {% elif a.finding_status == 'skipped' %}
         <div class="rca-state">
-          No RCA rule for this alert type ({{ alert.kind }})
-          <button class="btn btn-mini rca-refresh-btn" data-alert-id="{{ alert.id }}" style="margin-top: 8px;">Retry</button>
+          No RCA rule for this alert type ({{ a.kind }})
+          <button class="btn btn-mini rca-refresh-btn" type="button" data-alert-id="{{ a.id }}" style="margin-top: 8px;">Retry</button>
         </div>
-      {% elif alert.finding_status == 'failed' %}
+      {% elif a.finding_status == 'failed' %}
         <div class="rca-state error">
-          RCA failed: {{ alert.enriched_finding.error if alert.enriched_finding else 'Unknown error' }}
-          <button class="btn btn-mini rca-refresh-btn" data-alert-id="{{ alert.id }}" style="margin-top: 8px;">Retry</button>
+          RCA failed: {{ a.enriched_finding.error if a.enriched_finding else 'Unknown error' }}
+          <button class="btn btn-mini rca-refresh-btn" type="button" data-alert-id="{{ a.id }}" style="margin-top: 8px;">Retry</button>
         </div>
       {% else %}
         <div class="rca-state">
           No RCA data available
-          <button class="btn btn-mini rca-refresh-btn" data-alert-id="{{ alert.id }}" style="margin-top: 8px;">Run RCA</button>
+          <button class="btn btn-mini rca-refresh-btn" type="button" data-alert-id="{{ a.id }}" style="margin-top: 8px;">Run RCA</button>
         </div>
       {% endif %}
     </div>
   </div>
-  {% endfor %}
-  
-  {% if alerts|length > 5 %}
-    <p class="muted small">Showing 5 of {{ alerts|length }} alerts. <a href="/alerts?device_id={{ device.id }}">View all</a></p>
+</details>
+{% endmacro %}
+
+<section class="device-summary" aria-label="Device at a glance">
+  <div class="device-ident">
+    <span class="mono">{{ device.mgmt_ip }}</span>
+    <span class="muted" aria-hidden="true">·</span>
+    <span>{{ device.model or 'Unknown model' }}</span>
+    {% if device.site %}<span class="muted" aria-hidden="true">·</span><span>{{ device.site }}</span>{% endif %}
+    {% if device.role %}<span class="badge badge-muted">{{ device.role }}</span>{% endif %}
+  </div>
+  <div class="device-signals">
+    <a class="signal signal-{{ 'critical' if if_total and not if_up else ('warning' if if_down else 'ok') }}" href="{{ base_url }}?tab=interfaces">
+      <span class="signal-value">{{ if_up }}/{{ if_total }}</span>
+      <span class="signal-label">interfaces up</span>
+    </a>
+    <a class="signal" href="{{ base_url }}?tab=neighbors">
+      <span class="signal-value">{{ neighbors|length }}</span>
+      <span class="signal-label">CDP neighbors</span>
+    </a>
+    <a class="signal" href="{{ base_url }}?tab=spanning-tree">
+      <span class="signal-value">{{ stp|length }}</span>
+      <span class="signal-label">STP VLANs</span>
+    </a>
+    <a class="signal signal-{{ 'critical' if open_critical_count else ('warning' if open_alert_count else 'ok') }}" href="{{ base_url }}?tab=alerts">
+      <span class="signal-value">{{ open_alert_count }}</span>
+      <span class="signal-label">open alerts</span>
+    </a>
+    <a class="signal" href="{{ base_url }}?tab=syslog">
+      <span class="signal-value">{{ syslog_counts.last_24h }}</span>
+      <span class="signal-label">syslog · 24h</span>
+    </a>
+  </div>
+</section>
+
+<nav class="tabs device-tabs" aria-label="Device sections">
+  {{ tab_link('overview', 'Overview') }}
+  {{ tab_link('interfaces', 'Interfaces', if_total) }}
+  {{ tab_link('neighbors', 'Neighbors', neighbors|length) }}
+  {{ tab_link('spanning-tree', 'Spanning tree', stp|length) }}
+  {{ tab_link('config', 'Config', version_count) }}
+  {{ tab_link('syslog', 'Syslog', syslog_counts.total) }}
+  {{ tab_link('alerts', 'Alerts', open_alert_count) }}
+</nav>
+
+{% if active_tab == 'overview' and cred_notice == 'saved' %}
+<div class="alert-ok" role="status">Credentials saved.</div>
+{% elif active_tab == 'overview' and cred_notice == 'password_required' %}
+<div class="alert-error" role="alert">Enter a password when setting credentials for the first time.</div>
+{% endif %}
+
+{% if active_tab == 'overview' %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Facts</h2>
+    <span class="muted small">{{ device.state or '—' }} · source {{ device.source or '—' }}</span>
+  </div>
+  <div class="facts">
+    <div><span class="muted">Management IP</span><span class="mono">{{ device.mgmt_ip }}</span></div>
+    <div><span class="muted">Model</span><span>{{ device.model or '—' }}</span></div>
+    <div><span class="muted">Serial</span><span class="mono">{{ device.serial or '—' }}</span></div>
+    <div><span class="muted">OS version</span><span class="mono">{{ device.os_version or '—' }}</span></div>
+    <div><span class="muted">Image</span><span class="mono small">{{ device.os_image or '—' }}</span></div>
+    <div><span class="muted">Uptime</span><span>{{ device.uptime or '—' }}</span></div>
+    <div><span class="muted">Role / Site</span>{% include "partials/device_role.html" %}</div>
+    <div><span class="muted">Last poll</span><span>{{ (device.last_polled | utc_to_local('%Y-%m-%d %H:%M')) or 'never' }}</span></div>
+    <div><span class="muted">Last backup</span><span>{{ (device.last_backup | utc_to_local('%Y-%m-%d %H:%M')) or 'never' }}</span></div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Access</h2>
+    {% if user and user.role in ('admin', 'operator') %}
+    <span class="badge badge-muted">encrypted at rest</span>
+    {% endif %}
+  </div>
+  {% if user and user.role in ('admin', 'operator') %}
+  <div class="access-grid">
+    <div><span class="muted">Connection</span><span>{{ (device.driver or '—')|upper }}</span></div>
+    <div><span class="muted">Username</span><span class="mono">{{ credential.username if credential else 'Not configured' }}</span></div>
+    <div><span class="muted">Password</span><span>{{ 'Set' if credential else 'Not configured' }}</span></div>
+    <div><span class="muted">Enable password</span><span>{{ 'Set' if credential and credential.enable_password_encrypted else 'Not configured' }}</span></div>
+  </div>
+  <details class="disclosure"{% if cred_notice == 'password_required' %} open{% endif %}>
+    <summary>{{ 'Update credentials' if credential else 'Set credentials' }}</summary>
+    <form method="post" action="/devices/{{ device.id }}/credentials" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="driver" value="{{ device.driver }}">
+      <div class="form-grid">
+        <label>Username
+          <input name="username" value="{{ credential.username if credential else '' }}" required autocomplete="username">
+        </label>
+        <label>Password
+          <input name="password" type="password" {% if not credential %}required{% endif %} autocomplete="new-password" placeholder="{{ 'Leave blank to keep current' if credential else 'Required' }}">
+        </label>
+        <label>Enable password
+          <input name="enable_password" type="password" autocomplete="new-password" placeholder="{{ 'Leave blank to keep current' if credential and credential.enable_password_encrypted else 'Optional' }}">
+        </label>
+      </div>
+      <button class="btn btn-primary" type="submit">Save credentials</button>
+    </form>
+    <p class="muted small">Secrets are encrypted at rest and never displayed. Blank password fields keep the current value.</p>
+  </details>
+  {% else %}
+  <p class="muted">Credentials are managed by an administrator.</p>
   {% endif %}
 </section>
+
+<div class="grid-2">
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Recent syslog</h2>
+        <p class="muted small">Latest messages from this device only.</p>
+      </div>
+      <a class="btn btn-mini" href="{{ base_url }}?tab=syslog">View all</a>
+    </div>
+    {% if syslog_preview %}
+    <ul class="feed">
+      {% for m in syslog_preview %}
+      {% set msev = m.severity if m.severity is not none else 6 %}
+      <li class="feed-item">
+        <span class="feed-time mono small">{{ m.received_at | utc_to_local('%m-%d %H:%M:%S') }}</span>
+        <span class="sev-badge {{ sev_cls.get(msev, 'sev-debug') }}">{{ sev_names.get(msev, msev) }}</span>
+        <span class="feed-body"><span class="mono small">{{ m.mnemonic or '—' }}</span> {{ m.message }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    {{ empty_state('No syslog from this device yet.', 'Point its logging host at this server on udp/' ~ syslog_port ~ '.') }}
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Open alerts</h2>
+        <p class="muted small">{{ open_alert_count }} open · active first</p>
+      </div>
+      <a class="btn btn-mini" href="{{ base_url }}?tab=alerts">View all</a>
+    </div>
+    {% if open_alerts %}
+    <ul class="feed">
+      {% for a in open_alerts[:5] %}
+      <li class="feed-item">
+        <span class="badge badge-{{ a.severity }}">{{ a.severity }}</span>
+        <span class="feed-body"><strong>{{ kind_labels.get(a.kind, a.kind) }}</strong> {{ a.message }}<br><span class="muted small">{{ a.opened_at | utc_to_local('%m-%d %H:%M') }} · {{ a.status }}</span></span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    {{ empty_state('No open alerts.', 'This device is clear.') }}
+    {% endif %}
+  </section>
+</div>
+
+{% elif active_tab == 'interfaces' %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Interfaces</h2>
+      <p class="muted small">{{ if_total }} ports · {{ if_up }} up · {{ if_down }} down{% if if_admin_down %} · {{ if_admin_down }} admin down{% endif %}</p>
+    </div>
+  </div>
+  <div class="toolbar">
+    <a class="chip {{ 'active' if iface == 'all' }}" href="{{ base_url }}?tab=interfaces">All {{ if_total }}</a>
+    <a class="chip {{ 'active' if iface == 'up' }}" href="{{ base_url }}?tab=interfaces&amp;iface=up">Up {{ if_up }}</a>
+    <a class="chip {{ 'active' if iface == 'down' }}" href="{{ base_url }}?tab=interfaces&amp;iface=down">Down {{ if_down }}</a>
+  </div>
+  {% if interfaces %}
+  <table><caption class="sr-only">Interfaces</caption>
+    <thead><tr><th>Port</th><th>Description</th><th>Admin</th><th>Oper</th><th>VLAN</th><th>Mode</th></tr></thead>
+    <tbody>
+    {% for i in interfaces %}
+      <tr>
+        <td class="mono">{{ i.name }}</td>
+        <td>{{ i.description or '—' }}</td>
+        <td><span class="badge badge-{{ 'ok' if i.admin_status == 'up' else 'muted' }}">{{ i.admin_status }}</span></td>
+        <td><span class="badge badge-{{ 'ok' if i.oper_status == 'up' else ('muted' if i.admin_status == 'down' else 'critical') }}">{{ i.oper_status }}</span></td>
+        <td>{{ i.vlan or '—' }}</td>
+        <td>{{ i.mode }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% elif iface == 'down' %}
+  {{ empty_state('No down interfaces.', 'Every port is currently up.') }}
+  {% elif iface == 'up' %}
+  {{ empty_state('No up interfaces.', 'No ports are currently up.') }}
+  {% else %}
+  {{ empty_state('No interfaces discovered.', 'Run interface collection or check SNMP access.') }}
+  {% endif %}
+</section>
+
+{% elif active_tab == 'neighbors' %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>CDP neighbors</h2>
+      <p class="muted small">{{ neighbors|length }} neighbor{{ '' if neighbors|length == 1 else 's' }} discovered on this device.</p>
+    </div>
+  </div>
+  {% if neighbors %}
+  <table><caption class="sr-only">Neighbors</caption>
+    <thead><tr><th>Local port</th><th>Neighbor</th><th>Platform</th><th>Remote port</th><th>IP</th><th>Last seen</th></tr></thead>
+    <tbody>
+    {% for n in neighbors %}
+      <tr>
+        <td class="mono">{{ n.local_port }}</td>
+        <td>{{ n.neighbor_name }}</td>
+        <td class="muted">{{ n.neighbor_platform or '—' }}</td>
+        <td class="mono">{{ n.neighbor_port or '—' }}</td>
+        <td class="mono">{{ n.neighbor_ip or '—' }}</td>
+        <td class="muted small">{{ (n.last_seen | utc_to_local('%Y-%m-%d %H:%M')) or '—' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  {{ empty_state('No CDP neighbors discovered.', 'Neighbors appear after CDP/LLDP collection runs.') }}
+  {% endif %}
+</section>
+
+{% elif active_tab == 'spanning-tree' %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Spanning tree</h2>
+      <p class="muted small">{{ stp|length }} VLAN{{ '' if stp|length == 1 else 's' }} · root on {{ stp_roots }} · updated {{ (stp_updated | utc_to_local('%Y-%m-%d %H:%M')) or 'never' }}</p>
+    </div>
+  </div>
+  {% if stp %}
+  <table><caption class="sr-only">STP status per VLAN</caption>
+    <thead><tr><th>VLAN</th><th>Root MAC</th><th>Root prio</th><th>Root cost</th><th>Local prio</th><th>Root?</th><th>Root port</th><th>Updated</th><th>TCs</th></tr></thead>
+    <tbody>
+    {% for s in stp %}
+      <tr>
+        <td>{{ s.vlan }}</td>
+        <td class="mono">{{ s.root_mac or '—' }}</td>
+        <td>{{ s.root_priority if s.root_priority is not none else '—' }}</td>
+        <td>{{ s.root_cost if s.root_cost is not none else '—' }}</td>
+        <td>{{ s.local_priority if s.local_priority is not none else '—' }}</td>
+        <td>{% if s.is_root %}<span class="badge badge-ok">✔ root</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="mono">{{ s.root_port or '—' }}</td>
+        <td>{{ (s.updated_at | utc_to_local('%m-%d %H:%M')) if s.updated_at else '—' }}</td>
+        <td>{{ s.topology_changes }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  {{ empty_state('No STP data.', 'Routers, firewalls and devices without STP collection show nothing here.') }}
+  {% endif %}
+</section>
+
+{% elif active_tab == 'config' %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Configuration</h2>
+      <p class="muted small">{{ version_count }} version{{ '' if version_count == 1 else 's' }} archived · last backup {{ (device.last_backup | utc_to_local('%Y-%m-%d %H:%M')) or 'never' }}</p>
+    </div>
+  </div>
+  {% if versions %}
+  <table><caption class="sr-only">Config versions</caption>
+    <thead><tr><th>Version</th><th>Source</th><th>±Lines</th><th>Recorded</th><th></th></tr></thead>
+    <tbody>
+    {% for v in versions %}
+      <tr>
+        <td>v{{ v.version }}</td>
+        <td>{{ v.source }}</td>
+        <td>{{ v.changed_lines }}</td>
+        <td class="muted">{{ v.recorded_at | utc_to_local('%Y-%m-%d %H:%M') }}</td>
+        <td class="actions">
+          <a class="btn btn-mini" href="/configs/view?version_id={{ v.id }}">View</a>
+          {% if not loop.first %}
+          <a class="btn btn-mini" href="/configs/diff?a={{ versions[loop.index0 - 1].id }}&amp;b={{ v.id }}">Diff vs v{{ versions[loop.index0 - 1].version }}</a>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if version_count > versions|length %}
+  <p class="muted small" style="margin-top:10px;">Showing the latest {{ versions|length }} of {{ version_count }} versions.</p>
+  {% endif %}
+  {% else %}
+  {{ empty_state('No configs archived yet.', 'Run a backup job to capture the running and startup configuration.') }}
+  {% endif %}
+</section>
+
+{% elif active_tab == 'syslog' %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Syslog</h2>
+      <p class="muted small">Messages received from {{ device.name }} only · collector udp/{{ syslog_port }}</p>
+    </div>
+    <a class="btn btn-mini" href="/syslog?device_id={{ device.id }}">Open full syslog</a>
+  </div>
+  <div class="toolbar">
+    <a class="chip {{ 'active' if not sev }}" href="{{ base_url }}?tab=syslog">All {{ syslog_counts.total }}</a>
+    <a class="chip {{ 'active' if sev == 'critical' }}" href="{{ base_url }}?tab=syslog&amp;sev=critical">Critical {{ syslog_counts.critical }}</a>
+    <a class="chip {{ 'active' if sev == 'warning' }}" href="{{ base_url }}?tab=syslog&amp;sev=warning">Warning {{ syslog_counts.warning }}</a>
+    <a class="chip {{ 'active' if sev == 'info' }}" href="{{ base_url }}?tab=syslog&amp;sev=info">Info {{ syslog_counts.info }}</a>
+    <a class="chip {{ 'active' if sev == 'debug' }}" href="{{ base_url }}?tab=syslog&amp;sev=debug">Debug {{ syslog_counts.debug }}</a>
+  </div>
+  {% if syslog_messages %}
+  <table><caption class="sr-only">Syslog messages from this device</caption>
+    <thead><tr><th>Time</th><th>Severity</th><th>Facility</th><th>Mnemonic</th><th>Message</th></tr></thead>
+    <tbody>
+    {% for m in syslog_messages %}
+      {% set msev = m.severity if m.severity is not none else 6 %}
+      <tr class="{{ 'row-critical' if msev <= 2 else ('row-warning' if msev <= 4 else '') }}">
+        <td class="muted mono small">{{ m.received_at | utc_to_local('%m-%d %H:%M:%S') }}</td>
+        <td><span class="sev-badge {{ sev_cls.get(msev, 'sev-debug') }}" title="severity {{ msev }}">{{ sev_names.get(msev, msev) }}</span></td>
+        <td class="muted mono small">{{ m.facility if m.facility is not none else '—' }}</td>
+        <td class="mono small">{{ m.mnemonic or '—' }}</td>
+        <td class="mono small syslog-msg">{{ m.message }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small" style="margin-top:10px;">
+    Showing the latest {{ syslog_messages|length }}{% if sev %} {{ sev }}{% endif %} of {{ syslog_counts[sev] if sev else syslog_counts.total }} messages.
+    <a href="/syslog?device_id={{ device.id }}">Open full syslog for this device</a>.
+  </p>
+  {% elif sev %}
+  {{ empty_state('No ' ~ sev ~ ' messages from this device.', 'Try another severity or clear the filter.') }}
+  {% else %}
+  {{ empty_state('No syslog from this device yet.', 'Point its logging host at this server on udp/' ~ syslog_port ~ '. Messages appear here and in the on-disk archive.') }}
+  {% endif %}
+</section>
+
+{% elif active_tab == 'alerts' %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Open alerts</h2>
+      <p class="muted small">{{ open_alert_count }} open · newest critical first</p>
+    </div>
+    <a class="btn btn-mini" href="/alerts?device_id={{ device.id }}">Open in Alerts</a>
+  </div>
+  {% if open_alerts %}
+    {% for a in open_alerts %}{{ alert_rca(a) }}{% endfor %}
+  {% else %}
+    {{ empty_state('No open alerts.', 'This device is clear.') }}
+  {% endif %}
+</section>
+
+{% if cleared_alerts %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Recent history</h2>
+      <p class="muted small">Cleared alerts, newest first.</p>
+    </div>
+  </div>
+  {% for a in cleared_alerts %}{{ alert_rca(a) }}{% endfor %}
+</section>
+{% endif %}
+
 {% endif %}
 {% endblock %}
