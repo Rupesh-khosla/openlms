@@ -196,13 +196,137 @@ def test_alerts_page_tiles_and_filters(seeded, client):
     assert r.status_code == 200
     assert b"tile-value" in r.content
     assert b"Active" in r.content and b"Critical" in r.content
+    # The page opens on the working set, not on the cleared archive.
+    assert b"Active alerts" in r.content
     r = client.get("/alerts?status=active")
     assert r.status_code == 200
     r = client.get("/alerts?severity=critical")
     assert r.status_code == 200
     r = client.get("/alerts?q=nonexistent-xyz-abc")
     assert r.status_code == 200
-    assert b"No alerts match these filters." in r.content
+    assert "No alerts match".encode() in r.content
+    assert b"nonexistent-xyz-abc" in r.content
+
+
+def test_alerts_defaults_to_active_and_search_spans_states(seeded, client):
+    from openlms.db import SessionLocal
+    from openlms.services import alerts as alertsvc
+
+    dev_id = _device_id("core-sw-01")
+    token = "cleared-probe-zz"
+    with SessionLocal() as session:
+        alert = alertsvc.raise_alert(
+            session, dev_id, "interface_down", "warning",
+            f"{token} old link failure", fingerprint=token, notify=False,
+        )
+        session.commit()
+        alertsvc.clear_alert(session, token)
+        session.commit()
+
+    default = client.get("/alerts")
+    assert default.status_code == 200
+    assert token.encode() not in default.content
+
+    found = client.get(f"/alerts?q={token}")
+    assert found.status_code == 200
+    assert token.encode() in found.content
+    assert b"Search results for" in found.content
+
+
+def test_alert_search_puts_open_rows_before_cleared_history(seeded, client):
+    """A search across states must not bury open work under cleared rows."""
+    from openlms.db import SessionLocal
+    from openlms.services import alerts as alertsvc
+
+    dev_id = _device_id("core-sw-01")
+    term = "order-probe-zz"
+    with SessionLocal() as session:
+        alertsvc.raise_alert(
+            session, dev_id, "interface_down", "warning",
+            f"active {term}", fingerprint=f"{term}:active", notify=False,
+        )
+        session.commit()
+        alertsvc.raise_alert(
+            session, dev_id, "interface_down", "warning",
+            f"cleared {term}", fingerprint=f"{term}:cleared", notify=False,
+        )
+        session.commit()
+        alertsvc.clear_alert(session, f"{term}:cleared")
+        session.commit()
+
+    body = client.get(f"/alerts?q={term}").text
+    assert f"active {term}" in body and f"cleared {term}" in body
+    assert body.index(f"active {term}") < body.index(f"cleared {term}")
+
+
+def test_alerts_paginates_and_clamps_page(seeded, client):
+    from openlms.db import SessionLocal
+    from openlms.services import alerts as alertsvc
+
+    dev_id = _device_id("core-sw-01")
+    token = "pager-probe-zz"
+    with SessionLocal() as session:
+        for i in range(55):
+            alertsvc.raise_alert(
+                session, dev_id, "interface_down", "warning",
+                f"{token} row {i}", fingerprint=f"{token}:{i}", notify=False,
+            )
+        session.commit()
+
+    first = client.get(f"/alerts?q={token}")
+    assert first.status_code == 200
+    assert "Showing 1\u201350 of 55".encode() in first.content
+    assert b"Page 1 of 2" in first.content
+    assert first.content.count(b'class="alert-main') == 50
+
+    second = client.get(f"/alerts?q={token}&page=2")
+    assert second.status_code == 200
+    assert "Showing 51\u201355 of 55".encode() in second.content
+    assert b"Page 2 of 2" in second.content
+    assert second.content.count(b'class="alert-main') == 5
+
+    clamped = client.get(f"/alerts?q={token}&page=99")
+    assert clamped.status_code == 200
+    assert b"Page 2 of 2" in clamped.content
+
+
+def test_alert_columns_and_message_follow_scope(seeded, client):
+    """Status appears only in mixed results; Actions only where actionable."""
+    from openlms.db import SessionLocal
+    from openlms.services import alerts as alertsvc
+
+    dev_id = _device_id("core-sw-01")
+    with SessionLocal() as session:
+        alertsvc.raise_alert(
+            session, dev_id, "interface_down", "warning",
+            "core-sw-01: interface Gi9/9 down",
+            fingerprint="columns:active", notify=False,
+        )
+        session.commit()
+        alertsvc.raise_alert(
+            session, dev_id, "interface_down", "warning",
+            "core-sw-01: interface Gi9/8 down",
+            fingerprint="columns:cleared", notify=False,
+        )
+        session.commit()
+        alertsvc.clear_alert(session, "columns:cleared")
+        session.commit()
+
+    active = client.get("/alerts").text
+    assert ">Status</th>" not in active
+    assert 'class="actions">Actions</th>' in active
+    # The device column already names the device; do not repeat it in Alert.
+    assert "core-sw-01: interface Gi9/9 down" not in active
+    assert "interface Gi9/9 down" in active
+
+    cleared = client.get("/alerts?status=cleared").text
+    assert "interface Gi9/8 down" in cleared
+    assert ">Status</th>" not in cleared
+    assert ">Actions</th>" not in cleared
+
+    mixed = client.get("/alerts?q=Gi9").text
+    assert ">Status</th>" in mixed
+    assert ">Actions</th>" in mixed
 
 
 def test_alerts_device_id_deep_link(seeded, client):
@@ -429,6 +553,26 @@ def test_dashboard_has_layer2_map_popout(client):
         "#mp",
     ):
         assert marker in src, f"topology-map.js is missing {marker!r}"
+
+
+def test_alerts_stream_resumes_at_rendered_sequence(client):
+    """SSE must not replay the buffer, and only real alerts may notify.
+
+    ``job_complete`` events also carry a ``kind``; the old ``|| data.kind``
+    test turned them into phantom alert rows. Rows are never injected under
+    the operator any more — the page offers a refresh banner instead.
+    """
+    page = client.get("/alerts")
+    assert page.status_code == 200
+    assert 'name="event-seq"' in page.text
+    assert 'name="soft-refresh" content="off"' in page.text
+
+    js = client.get("/static/openlms.js").text
+    assert 'meta[name="event-seq"]' in js
+    assert 'data.type === "alert"' in js
+    assert 'data.type === "alert" ||' not in js
+    assert "prependAlertRow" not in js
+    assert "noteAlertEvent" in js
 
 
 def test_asset_hard_refresh_wired(client):

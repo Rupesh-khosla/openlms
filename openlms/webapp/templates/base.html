@@ -20,6 +20,7 @@
   <meta name="auto-refresh-interval" content="{{ auto_refresh_seconds if auto_refresh_seconds is not none else 30 }}">
   <meta name="soft-refresh" content="{% block soft_refresh %}on{% endblock %}">
   <meta name="app-revision" content="{{ app_revision }}">
+  <meta name="event-seq" content="{{ event_seq if event_seq is not none else 0 }}">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>

@@ -584,6 +584,8 @@ class Alert(Base, TimestampMixin):
         ),
         Index("ix_alerts_status_opened", "status", "opened_at"),
         Index("ix_alerts_status_severity", "status", "severity"),
+        # The "all states" alert view and pager order by opened_at alone.
+        Index("ix_alerts_opened_at", "opened_at"),
     )
     id = Column(Integer, primary_key=True)
     device_id = Column(Integer, ForeignKey("devices.id", ondelete="CASCADE"), nullable=True, index=True)
@@ -865,6 +867,11 @@ def _ensure_indexes() -> None:
             "ix_alerts_status_severity",
             "CREATE INDEX IF NOT EXISTS ix_alerts_status_severity "
             "ON alerts (status, severity)",
+        ),
+        (
+            "ix_alerts_opened_at",
+            "CREATE INDEX IF NOT EXISTS ix_alerts_opened_at "
+            "ON alerts (opened_at)",
         ),
         # Stuck-run reconciliation and "is this job already running?" lookups.
         (

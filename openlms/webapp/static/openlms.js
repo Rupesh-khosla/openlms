@@ -713,7 +713,28 @@
   }
 
   // ---- Unified SSE connection ---- //
-  var _lastSeq = 0;
+  // Start from the sequence the page was rendered at. Without this, the
+  // first connection replays the whole 100-event buffer as "new" activity.
+  var _lastSeq = (function () {
+    var meta = document.querySelector('meta[name="event-seq"]');
+    var seq = meta ? parseInt(meta.getAttribute("content"), 10) : 0;
+    return isNaN(seq) ? 0 : seq;
+  })();
+  var _alertLiveCount = 0;
+
+  function noteAlertEvent() {
+    var live = document.getElementById("alerts-live");
+    if (!live) return;
+    _alertLiveCount += 1;
+    var count = live.querySelector("[data-live-count]");
+    var label = live.querySelector("[data-live-label]");
+    if (count) count.textContent = String(_alertLiveCount);
+    if (label) {
+      label.textContent = _alertLiveCount === 1
+        ? "new alert event" : "new alert events";
+    }
+    live.hidden = false;
+  }
 
   function connectSSE() {
     var evtSource = new EventSource("/api/events/live?since=" + _lastSeq);
@@ -726,7 +747,9 @@
         if (_livePaused) return; // paused (A7): keep seq, skip side effects
 
         // --- Alert events --- //
-        if (data.type === "alert" || data.kind) {
+        // Job completions carry a ``kind`` too; only real alert events may
+        // notify, play a sound, or touch the alerts table.
+        if (data.type === "alert") {
           playAlertSound(data.action);
           showDesktopNotification(
             (data.device_name || "Device") + " — " + data.kind,
@@ -739,7 +762,9 @@
             (data.kind ? " \u2014 " + data.kind : "")
           );
           updateAlertBadge(data);
-          if (_path === "/alerts") prependAlertRow(data);
+          // Never insert rows under the operator. Keep the current page
+          // stable and offer an explicit refresh instead.
+          if (_path === "/alerts") noteAlertEvent();
           if (_path === "/" || _path === "/dashboard") updateDashboardAlerts(data);
         }
 
@@ -784,33 +809,6 @@
   }
 
   // ---- Per-page DOM updaters ---- //
-
-  function prependAlertRow(data) {
-    var tbody = document.querySelector("#alerts-table tbody");
-    if (!tbody) return;
-    // Dedup: never add a row for an alert already present (server-rendered or prior SSE)
-    if (data.id && document.querySelector('tr.alert-main[data-alert-id="' + String(data.id) + '"]')) return;
-    var tr = document.createElement("tr");
-    var sevClass = data.severity === "critical" ? "badge-critical"
-      : data.severity === "warning" ? "badge-warning" : "badge-info";
-    tr.className = "alert-main" + (data.status === "cleared" ? " row-faded"
-      : data.severity === "critical" ? " row-critical"
-      : data.severity === "warning" ? " row-warning" : "");
-    tr.setAttribute("data-alert-id", esc(data.id || ""));
-    tr.innerHTML =
-      '<td><span class="chevron">▶</span></td>' +
-      '<td><span class="badge ' + sevClass + '">' + esc(data.severity) + '</span></td>' +
-      '<td>' + esc(data.device_name || "\u2014") + '</td>' +
-      '<td class="mono small">' + esc(data.kind || "") + '</td>' +
-      '<td>' + esc(data.message || "") + '</td>' +
-      '<td><span class="badge badge-warning">' + esc(data.status || "active") + '</span></td>' +
-      '<td class="muted" data-reltime="' + esc(data.opened_at || "") + '">just now</td>' +
-      '<td class="actions"></td>';
-    // Remove filter-aware empty state if present
-    var empty = tbody.querySelector(".empty-state");
-    if (empty && empty.closest("tr")) empty.closest("tr").remove();
-    tbody.insertBefore(tr, tbody.firstChild);
-  }
 
   function updateDashboardAlerts(data) {
     // Update the alert count on dashboard cards

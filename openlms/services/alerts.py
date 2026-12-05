@@ -10,7 +10,9 @@ from datetime import timedelta
 from email.mime.text import MIMEText
 from typing import Optional
 
+from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import defer
 
 from ..db import Alert, Device, SessionLocal, utcnow
 from .. import config
@@ -265,36 +267,56 @@ def acknowledge(session, alert_id: int, by: str) -> Alert | None:
 # --------------------------------------------------------------------------- #
 
 def alert_counts(session) -> dict:
-    """Tile counts for the alerts page / dashboard."""
-    def _c(*statuses, severity=None, severity_in=None):
-        q = session.query(Alert).filter(Alert.status.in_(statuses))
-        if severity is not None:
-            q = q.filter(Alert.severity == severity)
-        if severity_in is not None:
-            q = q.filter(Alert.severity.in_(severity_in))
-        return q.count()
+    """Tile counts for the alerts page / dashboard.
 
-    active = _c("active")
-    return {
-        "active": active,
-        "acknowledged": _c("acknowledged"),
-        "cleared": _c("cleared"),
-        "critical": _c("active", "acknowledged", severity="critical"),
-        "warning": _c("active", "acknowledged", severity="warning"),
-        "info": _c("active", "acknowledged", severity="info"),
-        "total": session.query(Alert).count(),
+    One grouped aggregate replaces seven COUNT round-trips, and the aging
+    figures are computed in the same pass so the summary stays cheap on a
+    table with tens of thousands of cleared rows.
+    """
+    counts = {
+        "active": 0, "acknowledged": 0, "cleared": 0,
+        "active_critical": 0, "active_warning": 0, "active_info": 0,
+        "critical": 0, "warning": 0, "info": 0, "total": 0,
     }
+    rows = (
+        session.query(Alert.status, Alert.severity, func.count(Alert.id))
+        .group_by(Alert.status, Alert.severity)
+        .all()
+    )
+    for status, severity, count in rows:
+        if status in ("active", "acknowledged", "cleared"):
+            counts[status] += count
+        if status in ("active", "acknowledged") and severity in (
+            "critical", "warning", "info"
+        ):
+            counts[severity] += count
+            if status == "active":
+                counts[f"active_{severity}"] += count
+        counts["total"] += count
+
+    cutoff = utcnow() - timedelta(days=7)
+    oldest, aging = (
+        session.query(func.min(Alert.opened_at),
+                      func.sum(case((Alert.opened_at < cutoff, 1), else_=0)))
+        .filter(Alert.status == "active")
+        .one()
+    )
+    counts["oldest_active_at"] = oldest
+    counts["oldest_active_days"] = (
+        max((utcnow() - oldest).days, 0) if oldest else 0
+    )
+    counts["active_aging"] = int(aging or 0)
+    return counts
 
 
-def list_alerts(
+def _filtered_query(
     session,
     status: str | None = None,
     severity: str | None = None,
     device_id: int | None = None,
     q: str | None = None,
-    limit: int = 300,
-) -> list[Alert]:
-    """Filtered alert rows (opened_at DESC). Optional filters are AND-ed."""
+):
+    """Apply the alerts page/API filters and return the un-ordered query."""
     query = session.query(Alert)
     if status:
         query = query.filter(Alert.status == status)
@@ -310,4 +332,48 @@ def list_alerts(
             | (Alert.detail.ilike(like))
             | (Alert.fingerprint.ilike(like))
         )
-    return query.order_by(Alert.opened_at.desc()).limit(limit).all()
+    return query
+
+
+def list_alerts(
+    session,
+    status: str | None = None,
+    severity: str | None = None,
+    device_id: int | None = None,
+    q: str | None = None,
+    limit: int = 300,
+    offset: int = 0,
+    open_first: bool = False,
+) -> list[Alert]:
+    """Filtered alert rows (opened_at DESC). Optional filters are AND-ed.
+
+    ``enriched_finding`` is deferred: it averages ~17 KB per row and is only
+    needed by the RCA endpoints. Loading it for a list made the alerts page
+    take tens of seconds once the finding history grew.
+
+    ``open_first`` keeps unresolved alerts above cleared history. It is used
+    when a search spans every state, otherwise the tens of thousands of
+    cleared rows bury the handful that still need an operator.
+    """
+    order = [Alert.opened_at.desc(), Alert.id.desc()]
+    if open_first:
+        order.insert(0, case((Alert.status == "cleared", 1), else_=0))
+    return (
+        _filtered_query(session, status, severity, device_id, q)
+        .options(defer(Alert.enriched_finding))
+        .order_by(*order)
+        .offset(max(offset, 0))
+        .limit(limit)
+        .all()
+    )
+
+
+def count_alerts(
+    session,
+    status: str | None = None,
+    severity: str | None = None,
+    device_id: int | None = None,
+    q: str | None = None,
+) -> int:
+    """Number of rows matching the same filters as :func:`list_alerts`."""
+    return _filtered_query(session, status, severity, device_id, q).count()

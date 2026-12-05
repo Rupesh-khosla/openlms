@@ -91,6 +91,12 @@ def render(request: Request, template: str, context: dict,
     context.setdefault("user", user)
     context.setdefault("version", "1.0.0")
     context.setdefault("app_revision", compute_app_revision())
+    if "event_seq" not in context:
+        try:
+            from ..services import event_bus
+            context["event_seq"] = event_bus.current_seq()
+        except Exception:
+            context["event_seq"] = 0
     token, signed_token = get_csrf_tokens(request)
     context.setdefault("csrf_token", token)
     if "auto_refresh_seconds" not in context:
@@ -870,6 +876,10 @@ def ipam_subnet_page(request: Request, cidr: str):
         }, user)
 
 
+ALERT_PAGE_SIZE = 50
+ALERT_STATUSES = ("active", "acknowledged", "cleared")
+
+
 @router.get("/alerts", response_class=HTMLResponse)
 def alerts_page(
     request: Request,
@@ -877,36 +887,80 @@ def alerts_page(
     severity: str = "",
     device_id: int | None = None,
     q: str = "",
+    page: int = 1,
 ):
     user = login_required(request)
     from ..services import alerts as alertsvc
+
+    q = q.strip()
+    explicit_status = status if status in ALERT_STATUSES else ""
+    # A search without an explicit state looks across the whole history, so
+    # an operator can still find a cleared alert by message or fingerprint.
+    search_all = bool(q.strip()) and not explicit_status
+    query_status = None if search_all else (explicit_status or "active")
+    page = max(page, 1)
+
     with SessionLocal() as session:
-        rows = alertsvc.list_alerts(
+        total = alertsvc.count_alerts(
             session,
-            status=status or None,
+            status=query_status,
             severity=severity or None,
             device_id=device_id,
             q=q or None,
-            limit=300,
         )
-        device_names = {d.id: d.name for d in session.query(Device).all()}
-        alerts = [
-            {"obj": a, "device": device_names.get(a.device_id, "—")}
-            for a in rows
-        ]
-        counts = alertsvc.alert_counts(session)
+        pages = max((total + ALERT_PAGE_SIZE - 1) // ALERT_PAGE_SIZE, 1)
+        page = min(page, pages)
+        start = (page - 1) * ALERT_PAGE_SIZE
+        rows = alertsvc.list_alerts(
+            session,
+            status=query_status,
+            severity=severity or None,
+            device_id=device_id,
+            q=q or None,
+            limit=ALERT_PAGE_SIZE,
+            offset=start,
+            open_first=search_all,
+        )
         devices = session.query(Device).order_by(Device.name).all()
-        filtered = bool(status or severity or device_id or q)
+        device_names = {d.id: d.name for d in devices}
+        alerts = []
+        for alert in rows:
+            device = device_names.get(alert.device_id, "—")
+            message = alert.message or ""
+            # The device column already names the device; drop the repeated
+            # prefix the alert builders embed in the message.
+            prefix = f"{device}: "
+            if device != "—" and message.startswith(prefix):
+                message = message[len(prefix):]
+            alerts.append({"obj": alert, "device": device, "message": message})
+        # The summary tiles are hidden while searching, so skip their
+        # aggregate queries on the page where latency matters most.
+        counts = None if q else alertsvc.alert_counts(session)
+        active_nav_count = (
+            counts["active"] if counts is not None else
+            session.query(func.count(Alert.id))
+            .filter(Alert.status == "active")
+            .scalar() or 0
+        )
+        filtered = bool(severity or device_id or q)
         return render(request, "alerts.html", {
             "alerts": alerts,
-            "status": status,
+            "status": explicit_status,
+            "scope": "all" if search_all else (explicit_status or "active"),
+            "search_all": search_all,
             "severity": severity,
             "device_id": device_id,
             "q": q,
+            "page": page,
+            "pages": pages,
+            "page_size": ALERT_PAGE_SIZE,
+            "total": total,
+            "range_start": start + 1 if total else 0,
+            "range_end": min(start + ALERT_PAGE_SIZE, total),
             "counts": counts,
             "devices": devices,
             "filtered": filtered,
-            "active_nav_count": counts["active"],
+            "active_nav_count": active_nav_count,
         }, user)
 
 
