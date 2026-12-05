@@ -91,6 +91,10 @@ Two retention settings control the files (Settings → Retention):
 | `retention.syslog_archive_days` | `120` | Delete daily files older than this. Keep at least 90 for a 3-month record. |
 | `retention.syslog_compress_after_days` | `7` | Gzip files older than this; `0` keeps plain text. |
 
+Compression and deletion run as part of the scheduled retention job, so keep
+**Enable Automatic Pruning** (`retention.enabled`) on. With it off, archive
+files are kept indefinitely.
+
 The archive lives on the same disk as the database. Include
 `data/syslog` (or the configured `OPENLMS_SYSLOG_ARCHIVE_DIR`) in the
 server/NAS backup; it is not a backup by itself.
