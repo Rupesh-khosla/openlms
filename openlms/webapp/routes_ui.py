@@ -1003,6 +1003,12 @@ def syslog_page(
         device_list = session.query(Device).order_by(Device.name).all()
         counts = syslogsvc.syslog_counts(session)
         filtered = bool(severity or device_id or q)
+        from ..services.settings import get_setting_int
+        archive_dir = config.SYSLOG_ARCHIVE_DIR
+        try:
+            archive_path = str(archive_dir.relative_to(config.BASE_DIR))
+        except ValueError:
+            archive_path = str(archive_dir)
         return render(request, "syslog.html", {
             "messages": msgs,
             "devices": devices,
@@ -1012,6 +1018,12 @@ def syslog_page(
             "q": q,
             "counts": counts,
             "filtered": filtered,
+            "syslog_port": config.SYSLOG_PORT,
+            "archive_path": archive_path,
+            "archive_full_path": str(archive_dir),
+            "archive_days": get_setting_int("retention.syslog_archive_days", 120),
+            "archive_compress_days": get_setting_int(
+                "retention.syslog_compress_after_days", 7),
         }, user)
 
 

@@ -10,6 +10,7 @@ from datetime import datetime, timezone, timedelta
 
 from ..db import SyslogMessage, Device, SessionLocal, utcnow, commit_with_retry
 from . import alerts as alertsvc
+from . import syslog_archive
 from .settings import get_setting, get_setting_int
 from . import event_bus
 
@@ -164,19 +165,27 @@ def ingest_line(
     device is resolved from source_ip.
     """
     parsed = parse_syslog(raw)
+    received_at = utcnow()
     with SessionLocal() as session:
         device = None
         if device_id is not None:
             device = session.query(Device).filter(Device.id == device_id).first()
         if device is None:
             device = _device_for(session, source_ip)
+        # Write the physical record before the database commit: a locked or
+        # failing database must not be able to lose the archive copy. Archive
+        # errors are swallowed by the writer and never block ingestion.
+        syslog_archive.archive_line(
+            raw, parsed, device, source_ip,
+            received_at=received_at, tz=_get_tz(),
+        )
         msg = SyslogMessage(
             device_id=device.id if device else None,
             facility=parsed["facility"],
             severity=parsed["severity"],
             mnemonic=parsed["mnemonic"],
             message=parsed["message"][:_msg_max_len()],
-            received_at=utcnow(),
+            received_at=received_at,
         )
         session.add(msg)
         session.flush()

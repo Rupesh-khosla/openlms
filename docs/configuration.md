@@ -64,8 +64,36 @@ postgresql://user:pass@host:5432/dbname?sslmode=require
 |----------|-------------|---------|
 | `OPENLMS_SYSLOG_BIND` | Syslog bind address | `0.0.0.0` |
 | `OPENLMS_SYSLOG_PORT` | Syslog UDP port | `5140` |
+| `OPENLMS_SYSLOG_ARCHIVE_DIR` | On-disk syslog archive | `data/syslog` |
 | `OPENLMS_DNS_TTL_MIN` | PTR cache TTL (minutes) | `60` |
 | `OPENLMS_DNS_TIMEOUT` | DNS timeout (seconds) | `1.5` |
+
+### Syslog archive
+
+Every received datagram is appended to a per-device daily file before the
+database row is written. The database is the searchable UI layer (30-day
+default); the files are the long-term record:
+
+```
+data/syslog/<mgmt-ip>/YYYY-MM-DD.log
+data/syslog/<mgmt-ip>/YYYY-MM-DD.log.gz
+data/syslog/_unmatched/<source-ip>/YYYY-MM-DD.log
+```
+
+Each line is tab-separated: received time, device name, source IP, severity,
+facility, mnemonic, then the raw datagram. Filenames use the `syslog.timezone`
+setting (default `UTC+5:30`).
+
+Two retention settings control the files (Settings → Retention):
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `retention.syslog_archive_days` | `120` | Delete daily files older than this. Keep at least 90 for a 3-month record. |
+| `retention.syslog_compress_after_days` | `7` | Gzip files older than this; `0` keeps plain text. |
+
+The archive lives on the same disk as the database. Include
+`data/syslog` (or the configured `OPENLMS_SYSLOG_ARCHIVE_DIR`) in the
+server/NAS backup; it is not a backup by itself.
 
 ## Notifications
 
@@ -103,6 +131,7 @@ postgresql://user:pass@host:5432/dbname?sslmode=require
 |----------|-------------|---------|
 | `OPENLMS_DATA_DIR` | Data directory | `./data` |
 | `OPENLMS_CONFIG_ARCHIVE_DIR` | Config archive | `data/configs` |
+| `OPENLMS_SYSLOG_ARCHIVE_DIR` | Syslog archive | `data/syslog` |
 | `OPENLMS_BACKUP_DIR` | Backup directory | `data/backups` |
 | `OPENLMS_LOG_DIR` | Log directory | `data/logs` |
 
@@ -162,6 +191,7 @@ OPENLMS_ROUTE_INTERVAL=600
 
 OPENLMS_SYSLOG_PORT=514
 OPENLMS_SYSLOG_BIND=0.0.0.0
+OPENLMS_SYSLOG_ARCHIVE_DIR=./data/syslog
 
 OPENLMS_SMTP_HOST=smtp.company.com
 OPENLMS_SMTP_PORT=587

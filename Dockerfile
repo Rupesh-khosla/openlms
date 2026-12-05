@@ -43,7 +43,7 @@ COPY --chown=openlms:openlms scripts/docker-entrypoint.sh /app/docker-entrypoint
 RUN chmod +x /app/docker-entrypoint.sh
 
 # Create data directories
-RUN mkdir -p /app/data/configs /app/data/backups /app/data/logs && \
+RUN mkdir -p /app/data/configs /app/data/syslog /app/data/backups /app/data/logs && \
     chown -R openlms:openlms /app/data
 
 USER openlms

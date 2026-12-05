@@ -71,6 +71,7 @@ docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 | `OPENLMS_PORT` | HTTP port | `8000` |
 | `OPENLMS_POLL_INTERVAL` | Device poll interval (seconds) | `60` |
 | `OPENLMS_SYSLOG_PORT` | Syslog UDP port | `5140` |
+| `OPENLMS_SYSLOG_ARCHIVE_DIR` | On-disk syslog archive | `data/syslog` |
 
 ### Database Configuration
 
@@ -121,6 +122,11 @@ logging trap informational
 logging source-interface Vlan100
 ```
 
+Every datagram is stored in the database (searchable for 30 days by default)
+and appended to `data/syslog/<mgmt-ip>/YYYY-MM-DD.log`. The archive defaults
+to 120 days and is compressed after 7 days. Include `data/syslog` in the
+server backup alongside `data/openlms.db` and `data/configs`.
+
 ### 4. Configure SNMP (Optional)
 ```cisco
 snmp-server community public RO
@@ -150,6 +156,10 @@ docker-compose up -d --scale worker=3
 ```bash
 # Backup database first!
 docker-compose exec openlms python -m openlms.scripts.backup_restore backup
+
+# Also back up the physical archives (config versions + syslog)
+docker-compose exec openlms tar czf /app/data/backups/archives-$(date +%F).tgz \
+  -C /app/data configs syslog
 
 # Pull latest code
 git pull origin main

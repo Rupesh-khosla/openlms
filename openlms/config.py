@@ -13,6 +13,9 @@ DATA_DIR = Path(os.getenv("OPENLMS_DATA_DIR", BASE_DIR / "data"))
 CONFIG_ARCHIVE_DIR = DATA_DIR / "configs"
 BACKUP_DIR = DATA_DIR / "backups"
 LOG_DIR = DATA_DIR / "logs"
+SYSLOG_ARCHIVE_DIR = Path(
+    os.getenv("OPENLMS_SYSLOG_ARCHIVE_DIR", DATA_DIR / "syslog")
+)
 
 # --- Web server ---
 HOST = os.getenv("OPENLMS_HOST", "0.0.0.0")
@@ -96,7 +99,7 @@ NETMIKO_TELNET_DEVICE_TYPES = {
     "asa": "cisco_asa_telnet",
 }
 
-for _d in (DATA_DIR, CONFIG_ARCHIVE_DIR, BACKUP_DIR, LOG_DIR):
+for _d in (DATA_DIR, CONFIG_ARCHIVE_DIR, BACKUP_DIR, LOG_DIR, SYSLOG_ARCHIVE_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 if not SECRET_KEY:

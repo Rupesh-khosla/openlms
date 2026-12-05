@@ -371,6 +371,9 @@ def test_syslog_page_and_api_filters(seeded, client):
     assert r.status_code == 200
     assert b"tile-value" in r.content
     assert b"sev-badge" in r.content
+    assert b"Disk archive" in r.content
+    from openlms import config
+    assert f"udp/{config.SYSLOG_PORT}".encode() in r.content
     # page-local light-theme style block should be gone
     assert b".sev-critical { background: #dc2626" not in r.content
 

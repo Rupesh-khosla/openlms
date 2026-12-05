@@ -59,7 +59,10 @@
 </div>
 
 <section class="panel">
-  <p class="muted small">Point devices at this server (udp/5140). Severity 0–2 Critical, 3–4 Warning, 5–6 Info, 7 Debug.</p>
+  <p class="muted small">
+    Devices send to udp/{{ syslog_port }}. Severity 0–2 Critical, 3–4 Warning, 5–6 Info, 7 Debug.
+    Disk archive: {{ archive_days }} days · <code title="{{ archive_full_path }}">{{ archive_path }}</code>{% if archive_compress_days %} (gzip after {{ archive_compress_days }} days){% endif %}.
+  </p>
   <table id="syslog-table"><caption class="sr-only">Syslog messages</caption>
     <thead><tr>
       <th>Time</th><th>Device</th><th>Facility</th><th>Severity</th><th>Mnemonic</th><th>Message</th>
@@ -93,7 +96,7 @@
           {% if filtered %}
           Try clearing filters or searching a different term.
           {% else %}
-          Configure devices to send syslog to udp/5140 on this server.
+          Configure devices to send syslog to udp/{{ syslog_port }} on this server.
           {% endif %}
         </div>
       </div>

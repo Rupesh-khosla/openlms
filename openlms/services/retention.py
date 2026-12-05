@@ -11,10 +11,14 @@ Run manually::
 """
 from __future__ import annotations
 
+import gzip
 import logging
+import os
 import re
+import shutil
 import time
-from datetime import timedelta
+from contextlib import suppress
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func
@@ -154,6 +158,101 @@ def prune_config_archives(keep: int) -> int:
     return removed
 
 
+def prune_syslog_archives(archive_days: int, compress_after_days: int,
+                          today: date | None = None) -> dict[str, int]:
+    """Compress and delete daily syslog archive files.
+
+    ``data/syslog/<device>/YYYY-MM-DD.log`` files older than
+    *compress_after_days* become ``.log.gz``; files older than
+    *archive_days* are deleted. Empty device folders are removed. Open
+    archive handles are closed first so Windows can rename/delete them.
+    """
+    result = {"compressed": 0, "removed": 0}
+    if archive_days <= 0:
+        return result
+
+    from . import syslog_archive
+
+    root = syslog_archive.archive_root()
+    if not root.exists():
+        return result
+
+    if today is None:
+        today = datetime.now(syslog_archive.configured_timezone()).date()
+
+    # Close handles before touching files. The listener only writes today's
+    # file, which retention never compresses or deletes, so pruning old files
+    # cannot race with a new write and does not hold the ingest lock.
+    syslog_archive.close_all()
+
+    for path in sorted(root.rglob("*.log*")):
+        if not path.is_file():
+            continue
+        match = _ARCHIVE_NAME.match(path.name)
+        if not match:
+            continue
+        try:
+            file_day = date(int(match.group(1)), int(match.group(2)),
+                            int(match.group(3)))
+        except ValueError:
+            log.warning("retention: ignoring malformed syslog archive %s", path)
+            continue
+        age_days = (today - file_day).days
+
+        if age_days >= archive_days:
+            try:
+                path.unlink()
+                result["removed"] += 1
+            except OSError:
+                log.warning("retention: could not remove syslog archive %s", path)
+            continue
+
+        if (compress_after_days > 0 and age_days >= compress_after_days
+                and not path.name.endswith(".gz")
+                and _gzip_archive(path)):
+            result["compressed"] += 1
+
+    _remove_empty_dirs(root)
+
+    if result["removed"] or result["compressed"]:
+        log.info("retention: syslog archive compressed=%d removed=%d",
+                 result["compressed"], result["removed"])
+    return result
+
+
+_ARCHIVE_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.log(?:\.gz)?$")
+
+
+def _gzip_archive(path) -> bool:
+    """Compress *path* to ``<name>.gz`` and remove the original on success."""
+    dest = path.with_suffix(path.suffix + ".gz")
+    if dest.exists():
+        log.warning("retention: gzip target already exists, leaving %s", path)
+        return False
+    tmp = dest.with_name(dest.name + ".tmp")
+    try:
+        with path.open("rb") as src, gzip.open(tmp, "wb", compresslevel=6) as dst:
+            shutil.copyfileobj(src, dst)
+        os.replace(tmp, dest)
+        path.unlink()
+        return True
+    except OSError:
+        log.warning("retention: could not compress syslog archive %s", path)
+        with suppress(OSError):
+            tmp.unlink()
+        return False
+
+
+def _remove_empty_dirs(root) -> None:
+    directories = [p for p in root.rglob("*") if p.is_dir()]
+    for directory in sorted(directories, key=lambda p: len(p.parts), reverse=True):
+        try:
+            if not any(directory.iterdir()):
+                directory.rmdir()
+        except OSError:
+            pass
+
+
 def prune(retention_days: dict[str, int] | None = None) -> dict[str, Any]:
     """Prune all history tables according to the current settings.
 
@@ -200,10 +299,19 @@ def prune(retention_days: dict[str, int] | None = None) -> dict[str, Any]:
             session, InterfaceCounter, InterfaceCounter.recorded_at,
             counters_days, "interface_counters")
         removed["config_versions"] = prune_config_versions(session, keep_versions)
-        removed["config_archives"] = prune_config_archives(keep_versions)
+
+    # Files are pruned outside the database session so a slow disk never holds
+    # the SQLite writer.
+    removed["config_archives"] = prune_config_archives(keep_versions)
+    archive = prune_syslog_archives(
+        get_setting_int("retention.syslog_archive_days", 120),
+        get_setting_int("retention.syslog_compress_after_days", 7),
+    )
+    removed["syslog_archive_files"] = archive["removed"]
+    removed["syslog_archives_compressed"] = archive["compressed"]
 
     total = sum(removed.values())
-    log.info("retention: %d rows pruned (%s)", total,
+    log.info("retention: %d items pruned (%s)", total,
              ", ".join(f"{k}={v}" for k, v in removed.items() if v))
     return {"status": "ok", "deleted": removed, "total": total}
 

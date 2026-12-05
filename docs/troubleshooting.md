@@ -132,9 +132,25 @@ WHERE d.mgmt_ip LIKE '10.10.%'
 ### Syslog Not Receiving Messages
 
 **Checks:**
-1. Port 5140 open: `netstat -ulnp | grep 5140`
-2. Device config: `logging host <openlms-ip> transport udp port 5140`
-3. Firewall: `ufw allow 5140/udp`
+1. Listener port open: `netstat -ulnp | grep <OPENLMS_SYSLOG_PORT>` (default `5140`)
+2. Device config: `logging host <openlms-ip> transport udp port <OPENLMS_SYSLOG_PORT>`
+3. Firewall: `ufw allow 5140/udp` (or the configured port)
+4. Recent files exist under `data/syslog/<device-mgmt-ip>/`
+
+### Syslog Archive Not Growing
+
+The database and the file archive are written independently. If rows appear in
+`/syslog` but no files appear under `data/syslog`:
+
+1. Check that the service account can create files under
+   `OPENLMS_SYSLOG_ARCHIVE_DIR` (default `data/syslog`).
+2. Look for `syslog archive write failed` in `data/logs/openlms.log`; ingestion
+   continues even when the archive write fails.
+3. Run retention manually to compress/delete old files:
+   `python -m openlms.services.retention`
+
+Files older than `retention.syslog_compress_after_days` become `.log.gz`;
+files older than `retention.syslog_archive_days` are deleted.
 
 ### Rate Limited Errors
 
@@ -243,7 +259,8 @@ logging.getLogger('openlms').setLevel(logging.DEBUG)
 | Component | Location |
 |-----------|----------|
 | Application | `data/logs/openlms.log` |
-| Syslog | `data/logs/syslog.log` |
+| Syslog (searchable) | `syslog_messages` table in the database |
+| Syslog archive | `data/syslog/<mgmt-ip>/YYYY-MM-DD.log(.gz)` |
 | Nginx | `/var/log/nginx/access.log` |
 | PostgreSQL | `/var/lib/postgresql/data/log/` |
 
