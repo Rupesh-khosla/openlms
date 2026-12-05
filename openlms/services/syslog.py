@@ -177,7 +177,7 @@ def ingest_line(
         # errors are swallowed by the writer and never block ingestion.
         syslog_archive.archive_line(
             raw, parsed, device, source_ip,
-            received_at=received_at, tz=_get_tz(),
+            received_at=received_at,
         )
         msg = SyslogMessage(
             device_id=device.id if device else None,
