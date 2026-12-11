@@ -1,5 +1,5 @@
 <span id="role-field">
-  <select name="role" class="role-select" hx-post="/devices/{{ device.id }}/role"
+  <select name="role" class="role-select" aria-label="Device role" hx-post="/devices/{{ device.id }}/role"
           hx-trigger="change" hx-target="#role-field" hx-swap="outerHTML"
           {% if user and user.role == 'viewer' %}disabled{% endif %}>
     <option value="" {{ 'selected' if not device.role }}>auto…</option>

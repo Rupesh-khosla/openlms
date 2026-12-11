@@ -4,8 +4,21 @@ from __future__ import annotations
 from openlms.drivers import (
     parse_show_version, parse_stp_summary,
     parse_cdp_neighbors, parse_cpu,
+    parse_speed_mbps,
     parse_interface_counters_errors, parse_interface_counters_util,
 )
+
+
+def test_parse_speed_mbps_handles_autoneg_values():
+    assert parse_speed_mbps("a-1000") == 1000
+    assert parse_speed_mbps("1000") == 1000
+    assert parse_speed_mbps("a-100") == 100
+    assert parse_speed_mbps("10") == 10
+    assert parse_speed_mbps("10G") == 10000
+    assert parse_speed_mbps("1G") == 1000
+    assert parse_speed_mbps("auto") is None
+    assert parse_speed_mbps("unknown") is None
+    assert parse_speed_mbps(None) is None
 
 
 def test_parse_show_version():

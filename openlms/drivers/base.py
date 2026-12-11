@@ -202,6 +202,31 @@ def close_quietly(driver: "DeviceDriver | None") -> None:
 # Shared text-parsing helpers
 # --------------------------------------------------------------------------- #
 
+def parse_speed_mbps(raw: str | None) -> int | None:
+    """Normalise a `show interfaces status` Speed cell to Mbps.
+
+    Cisco prints ``a-1000``/``a-100`` for autonegotiated links,
+    ``1000``/``100``/``10`` for fixed ones and a ``G`` suffix for
+    ten-gigabit or faster optics (``10G``). ``auto``/``unknown`` means the
+    link is not negotiated yet and has no usable speed.
+    """
+    if not raw:
+        return None
+    text = str(raw).strip().lower()
+    if text in {"auto", "unknown"}:
+        return None
+    match = re.search(r"(\d+(?:\.\d+)?)\s*([gmk])?", text)
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2)
+    if unit == "g":
+        value *= 1000
+    elif unit == "k":
+        value /= 1000
+    return int(round(value))
+
+
 def parse_show_version(text: str) -> InventoryInfo:
     info = InventoryInfo()
     m = re.search(r"Cisco IOS Software.*?, Version (\S+)", text)

@@ -41,6 +41,59 @@
 </div>
 {%- endmacro %}
 
+{% macro port_tile(i, neighbor_map, cage=false, label=none, speed=none) -%}
+  {% set state = 'up' if i.oper_status == 'up' else ('admin-down' if i.admin_status == 'down' else 'down') %}
+  {% set state_label = 'up' if state == 'up' else ('admin down' if state == 'admin-down' else 'down') %}
+  {% set desc = i.description or '' %}
+  {% set n = neighbor_map.get(i.name) %}
+  {% set port_label = label if label else i.name.split('/')[-1] %}
+  {% set aria = i.name ~ ', ' ~ state_label ~ (', VLAN ' ~ i.vlan if i.vlan else '') ~ (', ' ~ i.mode if i.mode else '') ~ (', ' ~ desc if desc else '') ~ (', uplink to ' ~ n.neighbor_name if n else '') %}
+  <a class="port-tile port-{{ state }}{% if cage %} port-sfp{% endif %}{% if speed and state == 'up' %} speed-{{ speed }}{% endif %}"
+     href="{{ base_url }}?tab=interfaces#iface-{{ i.name|replace('/', '-') }}"
+     title="{{ aria }}" aria-label="{{ aria }}"
+     data-port="{{ i.name }}" data-state="{{ state_label }}"
+     data-vlan="{{ i.vlan or '' }}" data-mode="{{ i.mode or '' }}"
+     data-desc="{{ desc }}"
+     data-speed="{{ i.speed or '' }}"
+     data-mac="{{ i.mac or '' }}"
+     data-type="{{ 'SFP cage' if cage else 'RJ45 copper' }}"
+     data-flap="{{ (i.last_flap | utc_to_local('%Y-%m-%d %H:%M')) if i.last_flap else '' }}"
+     data-neighbor="{{ n.neighbor_name if n else '' }}"
+     data-neighbor-ip="{{ n.neighbor_ip if n else '' }}"
+     data-neighbor-platform="{{ n.neighbor_platform if n else '' }}"
+     data-href="{{ base_url }}?tab=interfaces#iface-{{ i.name|replace('/', '-') }}">
+    <span class="port-label">{{ port_label }}</span>
+    <span class="port-led" aria-hidden="true"></span>
+    <span class="port-jack">
+      {% if cage %}
+      <svg class="jack-svg" viewBox="0 0 48 34" aria-hidden="true" focusable="false">
+        <rect class="jack-shell" x="1.5" y="3" width="45" height="28" rx="1.5"/>
+        <rect class="jack-cavity" x="6" y="7.5" width="36" height="16" rx="1"/>
+        <path class="jack-pins" d="M10 9.5v8M14.5 9.5v8M19 9.5v8M23.5 9.5v8M28 9.5v8M32.5 9.5v8M37 9.5v8"/>
+      </svg>
+      {% else %}
+      <svg class="jack-svg" viewBox="0 0 48 34" aria-hidden="true" focusable="false">
+        <path class="jack-shell" d="M17 2h14l1.8 5H41a3 3 0 0 1 3 3v18a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3h8.2z"/>
+        <rect class="jack-cavity" x="6.5" y="10.5" width="35" height="16.5" rx="1"/>
+        <path class="jack-pins" d="M10 12.5v7M14 12.5v7M18 12.5v7M22 12.5v7M26 12.5v7M30 12.5v7M34 12.5v7M38 12.5v7"/>
+      </svg>
+      {% endif %}
+    </span>
+  </a>
+{%- endmacro %}
+
+{% macro sparkline(series, kind) -%}
+  {% if series.path %}
+  <svg class="sparkline spark-{{ kind }}" viewBox="0 0 100 34" preserveAspectRatio="none"
+       aria-hidden="true" focusable="false">
+    <path class="spark-area" d="{{ series.area }}"></path>
+    <path class="spark-line" d="{{ series.path }}"></path>
+  </svg>
+  {% else %}
+  <div class="spark-empty muted small">No samples in this window.</div>
+  {% endif %}
+{%- endmacro %}
+
 {% macro alert_rca(a) %}
 <details class="alert-rca" data-alert-id="{{ a.id }}">
   <summary>
@@ -224,26 +277,25 @@
     {% if device.role %}<span class="badge badge-muted">{{ device.role }}</span>{% endif %}
   </div>
   <div class="device-signals">
-    <a class="signal signal-{{ 'critical' if if_total and not if_up else ('warning' if if_down else 'ok') }}" href="{{ base_url }}?tab=interfaces">
+    <a class="signal" href="{{ base_url }}?tab=interfaces">
       <span class="signal-value">{{ if_up }}/{{ if_total }}</span>
       <span class="signal-label">interfaces up</span>
-    </a>
-    <a class="signal" href="{{ base_url }}?tab=neighbors">
-      <span class="signal-value">{{ neighbors|length }}</span>
-      <span class="signal-label">CDP neighbors</span>
-    </a>
-    <a class="signal" href="{{ base_url }}?tab=spanning-tree">
-      <span class="signal-value">{{ stp|length }}</span>
-      <span class="signal-label">STP VLANs</span>
     </a>
     <a class="signal signal-{{ 'critical' if open_critical_count else ('warning' if open_alert_count else 'ok') }}" href="{{ base_url }}?tab=alerts">
       <span class="signal-value">{{ open_alert_count }}</span>
       <span class="signal-label">open alerts</span>
     </a>
-    <a class="signal" href="{{ base_url }}?tab=syslog">
-      <span class="signal-value">{{ syslog_counts.last_24h }}</span>
-      <span class="signal-label">syslog · 24h</span>
-    </a>
+    {% if device.last_polled %}
+    <span class="signal" title="Last poll {{ device.last_polled | utc_to_local('%Y-%m-%d %H:%M') }}">
+      <span class="signal-value signal-value-time" data-reltime="{{ device.last_polled.isoformat() }}">{{ device.last_polled | utc_to_local('%H:%M') }}</span>
+      <span class="signal-label">last poll</span>
+    </span>
+    {% else %}
+    <span class="signal">
+      <span class="signal-value signal-value-time">never</span>
+      <span class="signal-label">last poll</span>
+    </span>
+    {% endif %}
   </div>
 </section>
 
@@ -264,75 +316,238 @@
 {% endif %}
 
 {% if active_tab == 'overview' %}
-<section class="panel">
-  <div class="panel-head">
-    <h2>Facts</h2>
-    <span class="muted small">{{ device.state or '—' }} · source {{ device.source or '—' }}</span>
-  </div>
-  <div class="facts">
-    <div><span class="muted">Management IP</span><span class="mono">{{ device.mgmt_ip }}</span></div>
-    <div><span class="muted">Model</span><span>{{ device.model or '—' }}</span></div>
-    <div><span class="muted">Serial</span><span class="mono">{{ device.serial or '—' }}</span></div>
-    <div><span class="muted">OS version</span><span class="mono">{{ device.os_version or '—' }}</span></div>
-    <div><span class="muted">Image</span><span class="mono small">{{ device.os_image or '—' }}</span></div>
-    <div><span class="muted">Uptime</span><span>{{ device.uptime or '—' }}</span></div>
-    <div><span class="muted">Role / Site</span>{% include "partials/device_role.html" %}</div>
-    <div><span class="muted">Last poll</span><span>{{ (device.last_polled | utc_to_local('%Y-%m-%d %H:%M')) or 'never' }}</span></div>
-    <div><span class="muted">Last backup</span><span>{{ (device.last_backup | utc_to_local('%Y-%m-%d %H:%M')) or 'never' }}</span></div>
-  </div>
-</section>
-
-<section class="panel">
-  <div class="panel-head">
-    <h2>Access</h2>
-    {% if user and user.role in ('admin', 'operator') %}
-    <span class="badge badge-muted">encrypted at rest</span>
-    {% endif %}
-  </div>
-  {% if user and user.role in ('admin', 'operator') %}
-  <div class="access-grid">
-    <div><span class="muted">Connection</span><span>{{ (device.driver or '—')|upper }}</span></div>
-    <div><span class="muted">Username</span><span class="mono">{{ credential.username if credential else 'Not configured' }}</span></div>
-    <div><span class="muted">Password</span><span>{{ 'Set' if credential else 'Not configured' }}</span></div>
-    <div><span class="muted">Enable password</span><span>{{ 'Set' if credential and credential.enable_password_encrypted else 'Not configured' }}</span></div>
-  </div>
-  <details class="disclosure"{% if cred_notice == 'password_required' %} open{% endif %}>
-    <summary>{{ 'Update credentials' if credential else 'Set credentials' }}</summary>
-    <form method="post" action="/devices/{{ device.id }}/credentials" autocomplete="off">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="hidden" name="driver" value="{{ device.driver }}">
-      <div class="form-grid">
-        <label>Username
-          <input name="username" value="{{ credential.username if credential else '' }}" required autocomplete="username">
-        </label>
-        <label>Password
-          <input name="password" type="password" {% if not credential %}required{% endif %} autocomplete="new-password" placeholder="{{ 'Leave blank to keep current' if credential else 'Required' }}">
-        </label>
-        <label>Enable password
-          <input name="enable_password" type="password" autocomplete="new-password" placeholder="{{ 'Leave blank to keep current' if credential and credential.enable_password_encrypted else 'Optional' }}">
-        </label>
+{% set edge_up = edge_ports|selectattr('oper_status', 'equalto', 'up')|list|length %}
+<div class="device-overview">
+  <section class="panel overview-span-12 port-panel">
+    <div class="panel-head port-panel-head">
+      <div class="port-panel-title">
+        <h2>Front panel <span class="port-panel-name">{{ device.model }}</span></h2>
+        <p class="muted small">{{ edge_ports|length }} access ports · {{ edge_up }} up · {{ edge_ports|length - edge_up }} down</p>
       </div>
-      <button class="btn btn-primary" type="submit">Save credentials</button>
-    </form>
-    <p class="muted small">Secrets are encrypted at rest and never displayed. Blank password fields keep the current value.</p>
-  </details>
-  {% else %}
-  <p class="muted">Credentials are managed by an administrator.</p>
-  {% endif %}
-</section>
+      <label class="legend-toggle">
+        <input type="checkbox" data-legend-toggle checked>
+        <span>Show legends</span>
+      </label>
+    </div>
+    <div class="faceplate" data-faceplate>
+      {% if faceplate_banks %}
+      <div class="faceplate-scroll">
+        {% for bank in faceplate_banks %}
+        <div class="faceplate-chassis" style="--port-columns: {{ (bank.access|length + 1) // 2 or 12 }}">
+          <div class="faceplate-inner">
+            {% if bank.access %}
+            <div class="faceplate-main">
+              <div class="faceplate-caption"><span>{{ bank.label }}</span><span class="muted">{{ bank.access|length }} ports</span></div>
+              <div class="port-grid">
+                {% for tile in bank.access %}{{ port_tile(tile.port, neighbor_map, label=tile.label, speed=tile.speed) }}{% endfor %}
+              </div>
+            </div>
+            {% endif %}
+            {% if bank.side %}
+            {% set wide = (not bank.access) or bank.side|length > 8 %}
+            {% set dense = bank.side|length > 4 and bank.side|length <= 8 %}
+            <div class="faceplate-side{% if wide %} faceplate-side-wide{% elif dense %} faceplate-side-dense{% endif %}">
+              <div class="faceplate-caption"><span>Uplinks</span><span class="muted">{{ bank.side|length }}</span></div>
+              <div class="port-stack{% if wide %} port-stack-wide{% elif dense %} port-stack-dense{% endif %}">
+                {% for tile in bank.side %}{{ port_tile(tile.port, neighbor_map, cage=tile.cage, label=tile.label, speed=tile.speed) }}{% endfor %}
+              </div>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-hint">No physical ports discovered.</div>
+      {% endif %}
+      <div class="faceplate-legend" data-port-legend role="group" aria-label="Port status legend">
+        <span class="legend-item"><span class="legend-jack is-up" aria-hidden="true"></span>Up</span>
+        <span class="legend-item"><span class="legend-jack is-down" aria-hidden="true"></span>Down</span>
+        <span class="legend-item"><span class="legend-jack is-admin-down" aria-hidden="true"></span>Admin down</span>
+        <span class="legend-item"><span class="legend-jack is-sfp" aria-hidden="true"></span>SFP cage</span>
+        <span class="legend-item"><span class="legend-dot is-1g" aria-hidden="true"></span>1 Gbps+</span>
+        <span class="legend-item"><span class="legend-dot is-100m" aria-hidden="true"></span>100 Mbps</span>
+        <span class="legend-item"><span class="legend-dot is-10m" aria-hidden="true"></span>10 Mbps</span>
+      </div>
+      <div class="port-popover" data-port-popover role="tooltip" hidden>
+        <div class="port-popover-head">
+          <span class="port-popover-name" data-pp="name"></span>
+          <span class="badge badge-muted" data-pp="state"></span>
+        </div>
+        <dl class="port-popover-grid">
+          <dt>Host</dt><dd data-pp="host"></dd>
+          <dt>IPv4</dt><dd data-pp="ip"></dd>
+          <dt>Platform</dt><dd data-pp="platform"></dd>
+          <dt>Description</dt><dd data-pp="desc"></dd>
+          <dt>Type</dt><dd data-pp="type"></dd>
+          <dt>Speed</dt><dd data-pp="speed"></dd>
+          <dt>VLAN</dt><dd data-pp="vlan"></dd>
+          <dt>Mode</dt><dd data-pp="mode"></dd>
+          <dt>Last flap</dt><dd data-pp="flap"></dd>
+        </dl>
+      </div>
+    </div>
+  </section>
 
-<div class="grid-2">
-  <section class="panel">
+  <section class="panel overview-span-7 health-panel">
+    <div class="panel-head">
+      <div>
+        <h2>System</h2>
+        <p class="muted small">CPU and memory utilization</p>
+      </div>
+      <div class="toolbar range-tabs" role="group" aria-label="Metric history range">
+        <a class="chip {{ 'active' if metric.range == '24h' }}" href="{{ base_url }}?tab=overview&amp;range=24h"{% if metric.range == '24h' %} aria-current="true"{% endif %}>24h</a>
+        <a class="chip {{ 'active' if metric.range == '7d' }}" href="{{ base_url }}?tab=overview&amp;range=7d"{% if metric.range == '7d' %} aria-current="true"{% endif %}>7d</a>
+        <a class="chip {{ 'active' if metric.range == '30d' }}" href="{{ base_url }}?tab=overview&amp;range=30d"{% if metric.range == '30d' %} aria-current="true"{% endif %}>30d</a>
+      </div>
+    </div>
+    <div class="health-metrics">
+      <div class="health-metric">
+        <div class="health-metric-head">
+          <span class="health-label">CPU</span>
+          <span class="health-value">{% if metric.cpu.current is not none %}{{ metric.cpu.current|round|int }}<span class="unit">%</span>{% else %}—{% endif %}</span>
+        </div>
+        {{ sparkline(metric.cpu.spark, 'cpu') }}
+        <div class="health-meta">
+          {% if metric.cpu.window_points %}{{ metric.range }} avg {{ metric.cpu.avg|round|int }}% · peak {{ metric.cpu.max|round|int }}%{% else %}No CPU samples in this window.{% endif %}
+        </div>
+      </div>
+      <div class="health-metric">
+        <div class="health-metric-head">
+          <span class="health-label">Memory</span>
+          <span class="health-value">{% if metric.mem.current is not none %}{{ metric.mem.current|round|int }}<span class="unit">%</span>{% else %}—{% endif %}</span>
+        </div>
+        {{ sparkline(metric.mem.spark, 'mem') }}
+        <div class="health-meta">
+          {% if metric.mem.used_mb is not none %}{{ '%.1f'|format(metric.mem.used_mb) }} / {{ '%.1f'|format(metric.mem.total_mb) }} MB{% endif %}
+          {% if metric.mem.window_points %}{% if metric.mem.used_mb is not none %} · {% endif %}{{ metric.range }} peak {{ metric.mem.max|round|int }}%{% endif %}
+          {% if metric.mem.used_mb is none and not metric.mem.window_points %}No memory samples in this window.{% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="health-foot">
+      <span>Uptime <strong>{{ device.uptime or '—' }}</strong></span>
+      {% if device.last_polled %}
+      <span>Last poll <strong data-reltime="{{ device.last_polled.isoformat() }}" title="{{ device.last_polled | utc_to_local('%Y-%m-%d %H:%M') }}">{{ device.last_polled | utc_to_local('%m-%d %H:%M') }}</strong></span>
+      {% endif %}
+      <span>{{ metric.samples }} samples</span>
+    </div>
+  </section>
+
+  <section class="panel overview-span-5 attention-panel">
+    <div class="panel-head">
+      <div>
+        <h2>Needs attention</h2>
+        <p class="muted small">{{ open_alert_count }} open{% if open_critical_count %} · {{ open_critical_count }} critical{% endif %}</p>
+      </div>
+      <a class="btn btn-mini" href="{{ base_url }}?tab=alerts">View all</a>
+    </div>
+    {% if open_alert_count %}
+    <ul class="attention-list">
+      {% if alert_summary.ifdown_count %}
+      <li class="attention-row">
+        <span class="attention-dot attention-warning" aria-hidden="true"></span>
+        <div class="attention-body">
+          <div class="attention-title">{{ alert_summary.ifdown_count }} interface{{ 's' if alert_summary.ifdown_count != 1 }} down</div>
+          {% if alert_summary.ifdown_ports %}<div class="attention-ports mono">{{ alert_summary.ifdown_ports|join(' · ') }}</div>{% endif %}
+          {% if alert_summary.ifdown_since %}<div class="muted small">oldest opened <span data-reltime="{{ alert_summary.ifdown_since.isoformat() }}" title="{{ alert_summary.ifdown_since | utc_to_local('%Y-%m-%d %H:%M') }}">{{ alert_summary.ifdown_since | utc_to_local('%Y-%m-%d %H:%M') }}</span></div>{% endif %}
+        </div>
+      </li>
+      {% endif %}
+      {% for a in alert_summary.others %}
+      <li class="attention-row">
+        <span class="attention-dot attention-{{ a.severity }}" aria-hidden="true"></span>
+        <div class="attention-body">
+          <div class="attention-title">{{ kind_labels.get(a.kind, a.kind) }}</div>
+          <div class="muted small">{{ a.message.split(': ', 1)[-1] }} · <span data-reltime="{{ a.opened_at.isoformat() }}" title="{{ a.opened_at | utc_to_local('%Y-%m-%d %H:%M') }}">{{ a.opened_at | utc_to_local('%Y-%m-%d %H:%M') }}</span></div>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="card-empty">
+      <span class="badge badge-ok">All clear</span>
+      <p class="muted small card-empty-note">No open alerts for this device.</p>
+    </div>
+    {% endif %}
+    {% if open_alert_count and not open_critical_count %}
+    <div class="attention-foot">
+      <span class="attention-check" aria-hidden="true">✓</span>
+      <span>No critical alerts</span>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="panel overview-span-4">
+    <div class="panel-head">
+      <div>
+        <h2>Topology</h2>
+        <p class="muted small">Uplink and layer 2</p>
+      </div>
+      <a class="btn btn-mini" href="{{ base_url }}?tab=spanning-tree">Details</a>
+    </div>
+    <div class="card-section">
+      <div class="card-label">Uplink</div>
+      {% if featured_neighbor %}
+      <div class="topology-link">
+        <span class="mono">{{ featured_port.name }}</span>
+        <span class="muted" aria-hidden="true">→</span>
+        <strong>{{ featured_neighbor.neighbor_name }}</strong>
+      </div>
+      <div class="muted small">{{ featured_neighbor.neighbor_ip or '—' }}{% if featured_neighbor.neighbor_platform %} · {{ featured_neighbor.neighbor_platform }}{% endif %}</div>
+      {% else %}
+      <p class="muted small">No CDP neighbor reported.</p>
+      {% endif %}
+    </div>
+    <div class="card-section">
+      <div class="card-label">Spanning tree</div>
+      {% if stp %}
+      <div class="mini-rows">
+        {% for s in stp %}
+        <div class="mini-row"><span class="mono">VLAN {{ s.vlan }}</span><span class="muted">cost {{ s.root_cost if s.root_cost is not none else '—' }}</span></div>
+        {% endfor %}
+      </div>
+      <div class="muted small topology-note">
+        {% if stp_root_mac %}Root {{ stp_root_mac }} · {% endif %}{% if stp_roots %}{{ stp_roots }} of {{ stp|length }} rooted here{% else %}not root{% endif %}
+      </div>
+      {% else %}
+      <p class="muted small">No spanning-tree data.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel overview-span-4">
+    <div class="panel-head">
+      <div>
+        <h2>Facts</h2>
+        <p class="muted small">Identity and collection</p>
+      </div>
+    </div>
+    <dl class="fact-list">
+      <div><dt>Serial</dt><dd class="mono">{{ device.serial or '—' }}</dd></div>
+      <div><dt>OS version</dt><dd class="mono">{{ device.os_version or '—' }}</dd></div>
+      <div><dt>Image</dt><dd class="mono small">{{ device.os_image or '—' }}</dd></div>
+      <div><dt>Last backup</dt><dd>{% if device.last_backup %}<span data-reltime="{{ device.last_backup.isoformat() }}" title="{{ device.last_backup | utc_to_local('%Y-%m-%d %H:%M') }}">{{ device.last_backup | utc_to_local('%m-%d %H:%M') }}</span>{% else %}never{% endif %}</dd></div>
+      <div><dt>State</dt><dd>{{ device.state or '—' }}</dd></div>
+      <div><dt>Source</dt><dd class="mono small">{{ device.source or '—' }}</dd></div>
+    </dl>
+    <div class="fact-role">
+      <span class="card-label">Role / site</span>
+      {% include "partials/device_role.html" %}
+    </div>
+  </section>
+
+  <section class="panel overview-span-4 syslog-panel">
     <div class="panel-head">
       <div>
         <h2>Recent syslog</h2>
-        <p class="muted small">Latest messages from this device only.</p>
+        <p class="muted small">This device only</p>
       </div>
       <a class="btn btn-mini" href="{{ base_url }}?tab=syslog">View all</a>
     </div>
     {% if syslog_preview %}
-    <ul class="feed">
-      {% for m in syslog_preview %}
+    <ul class="feed feed-compact">
+      {% for m in syslog_preview[:5] %}
       {% set msev = m.severity if m.severity is not none else 6 %}
       <li class="feed-item">
         <span class="feed-time mono small">{{ m.received_at | utc_to_local('%m-%d %H:%M:%S') }}</span>
@@ -342,30 +557,55 @@
       {% endfor %}
     </ul>
     {% else %}
-    {{ empty_state('No syslog from this device yet.', 'Point its logging host at this server on udp/' ~ syslog_port ~ '.') }}
+    <div class="card-empty">
+      <p class="muted">No messages from this device yet.</p>
+      <p class="muted small">Point its logging host at this server on <span class="mono">udp/{{ syslog_port }}</span>.</p>
+    </div>
     {% endif %}
   </section>
 
-  <section class="panel">
-    <div class="panel-head">
-      <div>
-        <h2>Open alerts</h2>
-        <p class="muted small">{{ open_alert_count }} open · active first</p>
+  <section class="panel overview-span-12 access-panel">
+    <details class="access-disclosure"{% if cred_notice == 'password_required' %} open{% endif %}>
+      <summary>
+        <span class="access-summary">
+          <span class="access-summary-title">Management access</span>
+          <span class="muted small">{{ (device.driver or '—')|upper }} · {{ 'credentials configured' if credential else 'not configured' }}</span>
+        </span>
+        <span class="access-caret" aria-hidden="true">›</span>
+      </summary>
+      <div class="access-body">
+        {% if user and user.role in ('admin', 'operator') %}
+        <div class="access-grid">
+          <div><span class="muted">Connection</span><span>{{ (device.driver or '—')|upper }}</span></div>
+          <div><span class="muted">Username</span><span class="mono">{{ credential.username if credential else 'Not configured' }}</span></div>
+          <div><span class="muted">Password</span><span>{{ 'Set' if credential else 'Not configured' }}</span></div>
+          <div><span class="muted">Enable password</span><span>{{ 'Set' if credential and credential.enable_password_encrypted else 'Not configured' }}</span></div>
+        </div>
+        <details class="disclosure"{% if cred_notice == 'password_required' %} open{% endif %}>
+          <summary>{{ 'Update credentials' if credential else 'Set credentials' }}</summary>
+          <form method="post" action="/devices/{{ device.id }}/credentials" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="driver" value="{{ device.driver }}">
+            <div class="form-grid">
+              <label>Username
+                <input name="username" value="{{ credential.username if credential else '' }}" required autocomplete="username">
+              </label>
+              <label>Password
+                <input name="password" type="password" {% if not credential %}required{% endif %} autocomplete="new-password" placeholder="{{ 'Leave blank to keep current' if credential else 'Required' }}">
+              </label>
+              <label>Enable password
+                <input name="enable_password" type="password" autocomplete="new-password" placeholder="{{ 'Leave blank to keep current' if credential and credential.enable_password_encrypted else 'Optional' }}">
+              </label>
+            </div>
+            <button class="btn btn-primary" type="submit">Save credentials</button>
+          </form>
+          <p class="muted small">Secrets are encrypted at rest and never displayed. Blank password fields keep the current value.</p>
+        </details>
+        {% else %}
+        <p class="muted">Credentials are managed by an administrator.</p>
+        {% endif %}
       </div>
-      <a class="btn btn-mini" href="{{ base_url }}?tab=alerts">View all</a>
-    </div>
-    {% if open_alerts %}
-    <ul class="feed">
-      {% for a in open_alerts[:5] %}
-      <li class="feed-item">
-        <span class="badge badge-{{ a.severity }}">{{ a.severity }}</span>
-        <span class="feed-body"><strong>{{ kind_labels.get(a.kind, a.kind) }}</strong> {{ a.message }}<br><span class="muted small">{{ a.opened_at | utc_to_local('%m-%d %H:%M') }} · {{ a.status }}</span></span>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    {{ empty_state('No open alerts.', 'This device is clear.') }}
-    {% endif %}
+    </details>
   </section>
 </div>
 
@@ -387,7 +627,7 @@
     <thead><tr><th>Port</th><th>Description</th><th>Admin</th><th>Oper</th><th>VLAN</th><th>Mode</th></tr></thead>
     <tbody>
     {% for i in interfaces %}
-      <tr>
+      <tr id="iface-{{ i.name|replace('/', '-') }}">
         <td class="mono">{{ i.name }}</td>
         <td>{{ i.description or '—' }}</td>
         <td><span class="badge badge-{{ 'ok' if i.admin_status == 'up' else 'muted' }}">{{ i.admin_status }}</span></td>

@@ -1062,3 +1062,169 @@
 
   connectSSE();
 })();
+
+/* Device overview: faceplate port popover.
+   Hover previews, keyboard focus pins the card, Escape dismisses.
+   Delegation + rebind on soft refresh means handlers never go stale. */
+(function () {
+  "use strict";
+
+  var LEGEND_KEY = "openlms.faceplate.legend";
+  var panel = null;
+  var popover = null;
+  var fields = {};
+  var activeTile = null;
+
+  function badgeClass(state) {
+    if (state === "up") return "badge badge-ok";
+    if (state === "admin down") return "badge badge-muted";
+    return "badge badge-warning";
+  }
+
+  function readLegendPref() {
+    try {
+      return window.localStorage.getItem(LEGEND_KEY);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function writeLegendPref(value) {
+    try {
+      window.localStorage.setItem(LEGEND_KEY, value);
+    } catch (err) {
+      /* Private mode: the toggle still works for this page view. */
+    }
+  }
+
+  function bindLegend() {
+    var root = panel && panel.closest ? panel.closest(".port-panel") : null;
+    var input = root ? root.querySelector("[data-legend-toggle]") : null;
+    var legend = root ? root.querySelector("[data-port-legend]") : null;
+    if (!input || !legend) return;
+    if (readLegendPref() === "off") input.checked = false;
+    legend.hidden = !input.checked;
+    input.addEventListener("change", function () {
+      legend.hidden = !input.checked;
+      writeLegendPref(input.checked ? "on" : "off");
+    });
+  }
+
+  function bind() {
+    panel = document.querySelector("[data-faceplate]");
+    popover = panel ? panel.querySelector("[data-port-popover]") : null;
+    activeTile = null;
+    fields = {};
+    if (!panel || !popover) {
+      panel = null;
+      popover = null;
+      return;
+    }
+    Array.prototype.forEach.call(
+      popover.querySelectorAll("[data-pp]"),
+      function (node) {
+        var key = node.getAttribute("data-pp");
+        if (key) fields[key] = node;
+      }
+    );
+    bindLegend();
+  }
+
+  function fill(tile) {
+    var state = tile.getAttribute("data-state") || "down";
+    if (fields.name) fields.name.textContent = tile.getAttribute("data-port") || "";
+    if (fields.state) {
+      fields.state.textContent = state;
+      fields.state.className = badgeClass(state);
+    }
+    if (fields.host) fields.host.textContent = tile.getAttribute("data-neighbor") || "";
+    if (fields.ip) fields.ip.textContent = tile.getAttribute("data-neighbor-ip") || "";
+    if (fields.platform) fields.platform.textContent = tile.getAttribute("data-neighbor-platform") || "";
+    if (fields.desc) fields.desc.textContent = tile.getAttribute("data-desc") || "";
+    if (fields.type) fields.type.textContent = tile.getAttribute("data-type") || "";
+    if (fields.speed) fields.speed.textContent = tile.getAttribute("data-speed") || "";
+    if (fields.vlan) fields.vlan.textContent = tile.getAttribute("data-vlan") || "";
+    if (fields.mode) fields.mode.textContent = tile.getAttribute("data-mode") || "";
+    if (fields.flap) fields.flap.textContent = tile.getAttribute("data-flap") || "";
+  }
+
+  function show(tile) {
+    if (!popover || !tile) return;
+    activeTile = tile;
+    fill(tile);
+    popover.hidden = false;
+    popover.style.visibility = "hidden";
+    var rect = tile.getBoundingClientRect();
+    var box = popover.getBoundingClientRect();
+    var viewport = document.documentElement.clientWidth;
+    var left = rect.left + rect.width / 2 - box.width / 2;
+    left = Math.max(8, Math.min(left, viewport - box.width - 8));
+    var top = rect.bottom + 8;
+    if (top + box.height > window.innerHeight - 8) {
+      var above = rect.top - box.height - 8;
+      top = above > 8 ? above : Math.max(8, window.innerHeight - box.height - 8);
+    }
+    popover.style.left = left + "px";
+    popover.style.top = top + "px";
+    popover.style.visibility = "";
+  }
+
+  function focusedTile() {
+    if (!panel) return null;
+    var active = document.activeElement;
+    if (!active || active === document.body) return null;
+    var tile = active.closest ? active.closest(".port-tile") : null;
+    return tile && panel.contains(tile) ? tile : null;
+  }
+
+  function hide() {
+    if (!popover) return;
+    popover.hidden = true;
+    activeTile = null;
+  }
+
+  function tileFrom(target) {
+    if (!panel || !target || !target.closest) return null;
+    var tile = target.closest(".port-tile");
+    return tile && panel.contains(tile) ? tile : null;
+  }
+
+  document.addEventListener("pointerover", function (e) {
+    var tile = tileFrom(e.target);
+    if (tile && tile !== activeTile) show(tile);
+  });
+
+  document.addEventListener("pointerout", function (e) {
+    var tile = tileFrom(e.target);
+    if (!tile) return;
+    var next = tileFrom(e.relatedTarget);
+    if (next === tile) return;
+    hide();
+  });
+
+  document.addEventListener("focusin", function (e) {
+    var tile = tileFrom(e.target);
+    if (tile) show(tile);
+  });
+
+  document.addEventListener("focusout", function (e) {
+    if (!tileFrom(e.target)) return;
+    var next = tileFrom(e.relatedTarget);
+    if (next) return;
+    hide();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && popover && !popover.hidden) hide();
+  });
+
+  window.addEventListener("scroll", hide, true);
+  window.addEventListener("resize", hide);
+
+  bind();
+  document.addEventListener("openlms:refreshed", function () {
+    bind();
+    var tile = focusedTile();
+    if (tile) show(tile);
+  });
+})();

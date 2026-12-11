@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi_csrf_protect import CsrfProtect
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -16,8 +16,8 @@ from sqlalchemy import func
 
 from .. import config
 from ..db import (
-    Alert, ComplianceRule, ConfigVersion, Device, Job, JobRun, SessionLocal,
-    SyslogMessage, TopologyEvent, User, StpInstance, Credential,
+    Alert, ComplianceRule, ConfigVersion, Device, Job, JobRun, Metric,
+    SessionLocal, SyslogMessage, TopologyEvent, User, StpInstance, Credential,
     commit_with_retry, utcnow,
 )
 from ..security import verify_password, password_needs_rehash
@@ -25,6 +25,7 @@ from ..services import alerts as alertsvc
 from ..services import backup, compliance, discovery, reports, topology
 from ..services import board
 from ..services.jobs import run_job, scheduler
+from ..drivers.base import parse_speed_mbps
 from .app import templates, current_user, login_required, HTTPExceptionRedirect
 from .session_guard import mark_login
 
@@ -48,6 +49,271 @@ def _natural_key(value: str):
     """Sort port names naturally: Gi1/0/2 before Gi1/0/10."""
     return [int(part) if part.isdigit() else part.lower()
             for part in re.split(r"(\d+)", value or "")]
+
+
+def _port_number(name: str):
+    """Trailing numeric part of an interface name, or None (e.g. Fa0 -> 0)."""
+    match = re.search(r"(\d+)$", name or "")
+    return int(match.group(1)) if match else None
+
+
+_PORT_NAME_RE = re.compile(r"^([A-Za-z]+)(\d+)(?:/(\d+))?(?:/(\d+))?$")
+_LOGICAL_PORT_PREFIXES = ("Po", "Vl", "Lo", "Tu", "St", "Se", "Nu", "Mu")
+_MGMT_PORT_NAMES = ("Fa0", "Mg0")
+# Fa0/Mg0 are rear-panel service ports; they are not jacks on the front plate.
+_REAR_PORT_NAMES = {"fa0", "mg0"}
+
+
+def _port_group(name: str):
+    """Module key shared by ports on one physical bank (Gi1/0/7 -> Gi1/0)."""
+    match = _PORT_NAME_RE.match(name or "")
+    if not match:
+        return None
+    prefix, first, second, third = match.groups()
+    if third is not None:
+        return f"{prefix}{first}/{second}"
+    if second is not None:
+        return f"{prefix}{first}"
+    return f"{prefix}{first}"
+
+
+def _port_member(name: str):
+    """Stack member for three-part names (Gi2/0/1 -> 2), else None."""
+    match = _PORT_NAME_RE.match(name or "")
+    if not match:
+        return None
+    _prefix, first, _second, third = match.groups()
+    return int(first) if third is not None else None
+
+
+def _port_prefix(name: str):
+    match = _PORT_NAME_RE.match(name or "")
+    return match.group(1) if match else ""
+
+
+def _is_physical_port(name: str):
+    """Logical interfaces (port-channels, SVIs, loops) have no faceplate jack."""
+    return not (name or "").startswith(_LOGICAL_PORT_PREFIXES)
+
+
+def _is_mgmt_port(interface):
+    """Only the out-of-band service port is management; routed front ports
+    are still physical jacks and keep their number."""
+    name = interface.name or ""
+    return name in _MGMT_PORT_NAMES or name.lower().startswith("mg")
+
+
+def _is_rear_port(name: str) -> bool:
+    """Out-of-band service ports live on the back panel, not the faceplate."""
+    return (name or "").lower() in _REAR_PORT_NAMES
+
+
+def _speed_bucket(value) -> str:
+    """Cisco LED speed colour: 1G+ green, 100M amber, 10M red."""
+    mbps = parse_speed_mbps(value)
+    if mbps is None:
+        return ""
+    if mbps >= 1000:
+        return "1g"
+    if mbps >= 100:
+        return "100m"
+    return "10m"
+
+
+def _faceplate_bank(bank_ifaces, label):
+    """Split one physical bank into its copper plate and uplink stack."""
+    groups = {}
+    for interface in bank_ifaces:
+        key = _port_group(interface.name) or interface.name
+        groups.setdefault(key, []).append(interface)
+
+    def group_rank(key):
+        items = groups[key]
+        return (
+            all(i.mode == "routed" for i in items),
+            -len(items),
+            -sum(1 for i in items if i.mode == "access"),
+            _natural_key(key),
+        )
+
+    access_group = min(groups, key=group_rank)
+    access_ports = [] if all(_is_mgmt_port(i) for i in bank_ifaces) \
+        else groups[access_group]
+    access_names = {i.name for i in access_ports}
+    trunk_numbers = [
+        _port_number(i.name) for i in access_ports
+        if i.mode == "trunk" and _port_number(i.name) is not None
+    ]
+    if trunk_numbers:
+        split_at = min(trunk_numbers)
+        kept = [
+            i for i in access_ports
+            if _port_number(i.name) is None or _port_number(i.name) < split_at
+        ]
+        # A trunk in the middle of the copper block must not collapse the
+        # access plate; only honour the split when most ports remain.
+        if kept and len(kept) * 2 >= len(access_ports):
+            access_names = {i.name for i in kept}
+
+    access = [i for i in bank_ifaces if i.name in access_names]
+    side = [i for i in bank_ifaces if i.name not in access_names]
+    side.sort(key=lambda i: (_is_mgmt_port(i), _natural_key(i.name)))
+
+    access_tiles = [
+        {"port": i, "label": str(_port_number(i.name))
+         if _port_number(i.name) is not None else i.name,
+         "speed": _speed_bucket(getattr(i, "speed", None))}
+        for i in access
+    ]
+    side_prefixes = {
+        _port_prefix(i.name) for i in side if not _is_mgmt_port(i)
+    }
+    multi_prefix = len(side_prefixes) > 1
+    side_tiles = []
+    for i in side:
+        number = _port_number(i.name)
+        if _is_mgmt_port(i):
+            side_label = "MGMT"
+        elif multi_prefix and number is not None:
+            side_label = f"{_port_prefix(i.name)} {number}"
+        else:
+            side_label = str(number) if number is not None else i.name
+        side_tiles.append({
+            "port": i,
+            "label": side_label,
+            "cage": not i.name.startswith(("Fa", "Mg")),
+            "speed": _speed_bucket(getattr(i, "speed", None)),
+        })
+    return {
+        "label": label,
+        "access": access_tiles,
+        "side": side_tiles,
+        "access_ports": access,
+        "side_ports": side,
+    }
+
+
+def _build_faceplate(interfaces):
+    """Physical faceplate banks: one chassis per stack member, else one."""
+    physical = [i for i in interfaces if _is_physical_port(i.name)]
+    front = [i for i in physical if not _is_rear_port(i.name)]
+    # A device that only exposes a service port still needs one honest jack.
+    physical = front or physical
+    members = sorted({
+        member for member in (_port_member(i.name) for i in physical)
+        if member is not None
+    })
+    banks = []
+    if len(members) > 1:
+        for index, member in enumerate(members):
+            bank_ifaces = [
+                i for i in physical
+                if _port_member(i.name) == member
+                or (index == 0 and _port_member(i.name) is None)
+            ]
+            banks.append(_faceplate_bank(bank_ifaces, f"Member {member}"))
+    elif physical:
+        banks.append(_faceplate_bank(physical, "Access"))
+    return [bank for bank in banks if bank["access"] or bank["side"]]
+
+
+_SPARK_RANGES = {"24h": 24, "7d": 168, "30d": 720}
+_SPARK_WIDTH = 100.0
+_SPARK_HEIGHT = 34.0
+
+
+def _downsample(pairs, limit=110):
+    """Keep a representative subset while preserving the newest sample."""
+    if len(pairs) <= limit:
+        return pairs
+    step = (len(pairs) - 1) / (limit - 1)
+    sampled = [pairs[round(i * step)] for i in range(limit)]
+    if sampled[-1] is not pairs[-1]:
+        sampled[-1] = pairs[-1]
+    return sampled
+
+
+def _series_stats(pairs):
+    if not pairs:
+        return {"avg": None, "min": None, "max": None}
+    values = [float(value) for _, value in pairs]
+    return {
+        "avg": round(sum(values) / len(values), 1),
+        "min": round(min(values), 1),
+        "max": round(max(values), 1),
+    }
+
+
+def _spark_series(pairs):
+    """Tiny inline sparkline geometry; the template only renders the paths."""
+    if not pairs:
+        return {"path": "", "area": ""}
+    values = [float(value) for _, value in pairs]
+    lo, hi = min(values), max(values)
+    if hi - lo < 1.0:
+        lo, hi = lo - 1.0, hi + 1.0
+    else:
+        pad = (hi - lo) * 0.12
+        lo, hi = lo - pad, hi + pad
+    start, end = pairs[0][0], pairs[-1][0]
+    span = max((end - start).total_seconds(), 1.0)
+    if len(pairs) == 1:
+        y = _SPARK_HEIGHT / 2
+        line = f"M0 {y:.2f} L{_SPARK_WIDTH:.2f} {y:.2f}"
+    else:
+        points = []
+        for recorded_at, value in pairs:
+            x = (recorded_at - start).total_seconds() / span * _SPARK_WIDTH
+            y = _SPARK_HEIGHT - (value - lo) / (hi - lo) * _SPARK_HEIGHT
+            points.append(f"{x:.2f} {y:.2f}")
+        line = "M" + " L".join(points)
+    area = line + f" L{_SPARK_WIDTH:.2f} {_SPARK_HEIGHT:.2f} L0 {_SPARK_HEIGHT:.2f} Z"
+    return {"path": line, "area": area}
+
+
+def _metric_history(session, device_id: int, range_key: str) -> dict:
+    hours = _SPARK_RANGES[range_key]
+    cutoff = utcnow() - timedelta(hours=hours)
+    rows = (session.query(Metric)
+            .filter(Metric.device_id == device_id, Metric.recorded_at >= cutoff)
+            .order_by(Metric.recorded_at.asc()).all())
+    cpu_pairs = [(m.recorded_at, float(m.cpu)) for m in rows if m.cpu is not None]
+    mem_pairs = []
+    for m in rows:
+        if m.mem_used and m.mem_total:
+            mem_pairs.append((m.recorded_at, m.mem_used / m.mem_total * 100.0))
+
+    latest = (session.query(Metric)
+              .filter(Metric.device_id == device_id)
+              .order_by(Metric.recorded_at.desc()).first())
+    current_cpu = float(latest.cpu) if latest and latest.cpu is not None else None
+    current_mem = None
+    used_mb = total_mb = None
+    if latest and latest.mem_used and latest.mem_total:
+        current_mem = latest.mem_used / latest.mem_total * 100.0
+        used_mb = latest.mem_used / (1024 * 1024)
+        total_mb = latest.mem_total / (1024 * 1024)
+
+    return {
+        "range": range_key,
+        "hours": hours,
+        "samples": len(rows),
+        "latest_at": latest.recorded_at if latest else None,
+        "cpu": {
+            "current": current_cpu,
+            "spark": _spark_series(_downsample(cpu_pairs)),
+            "window_points": len(cpu_pairs),
+            **_series_stats(cpu_pairs),
+        },
+        "mem": {
+            "current": current_mem,
+            "used_mb": used_mb,
+            "total_mb": total_mb,
+            "spark": _spark_series(_downsample(mem_pairs)),
+            "window_points": len(mem_pairs),
+            **_series_stats(mem_pairs),
+        },
+    }
 
 
 _WEBAPP_DIR = Path(__file__).resolve().parent
@@ -487,11 +753,13 @@ def device_delete(request: Request, device_id: int):
 
 @router.get("/devices/{device_id}", response_class=HTMLResponse)
 def device_detail(request: Request, device_id: int, tab: str = "overview",
-                  sev: str = "", iface: str = "all"):
+                  sev: str = "", iface: str = "all",
+                  range_key: str = Query("7d", alias="range")):
     user = login_required(request)
     active_tab = tab if tab in _DEVICE_TABS else "overview"
     sev = sev if sev in _SYSLOG_BANDS else ""
     iface = iface if iface in ("all", "up", "down") else "all"
+    range_key = range_key if range_key in _SPARK_RANGES else "7d"
 
     with SessionLocal() as session:
         device = session.get(Device, device_id)
@@ -506,6 +774,37 @@ def device_detail(request: Request, device_id: int, tab: str = "overview",
         stp = sorted(device.stp_instances, key=lambda s: s.vlan or 0)
         interfaces = sorted(device.interfaces, key=lambda i: _natural_key(i.name))
         neighbors = sorted(device.neighbors, key=lambda n: _natural_key(n.local_port))
+        metric = _metric_history(session, device.id, range_key)
+
+        # Build the front panel from physical port order. Ports at or above the
+        # lowest trunk/CDP port are grouped to the side like the real faceplate
+        # (typically the SFP uplinks and management interface).
+        neighbor_map = {}
+        long_prefixes = (
+            ("GigabitEthernet", "Gi"), ("FastEthernet", "Fa"),
+            ("TenGigabitEthernet", "Te"), ("TwentyFiveGigE", "Twe"),
+        )
+        for neighbor in neighbors:
+            neighbor_map[neighbor.local_port] = neighbor
+            for long_name, short_name in long_prefixes:
+                if neighbor.local_port.startswith(long_name):
+                    neighbor_map[short_name + neighbor.local_port[len(long_name):]] = neighbor
+                    break
+        # Build the physical faceplate. Stacks get one bank per member so
+        # member 2's copper ports are not mistaken for 37 uplinks, and logical
+        # interfaces (port-channels, SVIs) are left off the panel entirely.
+        faceplate_banks = _build_faceplate(interfaces)
+        edge_ports = [p for bank in faceplate_banks for p in bank["access_ports"]]
+        side_ports = [p for bank in faceplate_banks for p in bank["side_ports"]]
+        featured_port = (
+            next((i for i in side_ports if i.name in neighbor_map), None)
+            or (side_ports[0] if side_ports else None)
+            or next((i for i in edge_ports if i.name in neighbor_map), None)
+            or (edge_ports[0] if edge_ports else None)
+        )
+        featured_neighbor = neighbor_map.get(featured_port.name) if featured_port else None
+        stp_root_macs = {s.root_mac for s in stp if s.root_mac}
+        stp_root_mac = next(iter(stp_root_macs)) if len(stp_root_macs) == 1 else None
 
         if_total = len(interfaces)
         if_up = sum(1 for i in interfaces if i.oper_status == "up")
@@ -564,6 +863,21 @@ def device_detail(request: Request, device_id: int, tab: str = "overview",
                                        Alert.severity == "critical")
                                .scalar() or 0)
 
+        ifdown_alerts = [a for a in open_alerts if a.kind == "interface_down"]
+        ifdown_ports = []
+        for alert in ifdown_alerts:
+            match = re.search(r"interface\s+(\S+)\s+down", alert.message or "")
+            if match and match.group(1) not in ifdown_ports:
+                ifdown_ports.append(match.group(1))
+        ifdown_ports.sort(key=_natural_key)
+        alert_summary = {
+            "ifdown_count": len(ifdown_alerts),
+            "ifdown_ports": ifdown_ports[:8],
+            "ifdown_since": min(
+                (a.opened_at for a in ifdown_alerts if a.opened_at), default=None),
+            "others": [a for a in open_alerts if a.kind != "interface_down"][:3],
+        }
+
         stp_updated = max(
             (s.updated_at for s in stp if s.updated_at), default=None)
 
@@ -586,6 +900,16 @@ def device_detail(request: Request, device_id: int, tab: str = "overview",
             "if_admin_down": if_admin_down,
             "iface": iface,
             "neighbors": neighbors,
+            "neighbor_map": neighbor_map,
+            "edge_ports": edge_ports,
+            "side_ports": side_ports,
+            "faceplate_banks": faceplate_banks,
+            "featured_port": featured_port,
+            "featured_neighbor": featured_neighbor,
+            "metric": metric,
+            "range_key": range_key,
+            "alert_summary": alert_summary,
+            "stp_root_mac": stp_root_mac,
             "syslog_messages": syslog_messages,
             "syslog_preview": syslog_preview,
             "syslog_counts": syslog_counts,

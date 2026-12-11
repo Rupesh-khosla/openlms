@@ -12,7 +12,7 @@ from .base import (
     MacEntryInfo, ArpEntryInfo, RouteInfo, InterfaceCounterInfo,
     parse_show_version, parse_stp_summary, parse_cdp_neighbors,
     parse_cpu, parse_mem, parse_mac_address_table, parse_arp_table,
-    parse_ip_route, parse_interface_counters_errors,
+    parse_ip_route, parse_speed_mbps, parse_interface_counters_errors,
     parse_interface_counters_util,
 )
 
@@ -109,6 +109,7 @@ class SSHDriver(DeviceDriver):
 
             vlan = info["vlan"]
             mode = "trunk" if vlan and vlan.lower() == "trunk" else "routed" if vlan and vlan.lower() == "routed" else "access"
+            mbps = parse_speed_mbps(info.get("speed"))
 
             out.append(InterfaceInfo(
                 name=port,
@@ -117,6 +118,8 @@ class SSHDriver(DeviceDriver):
                 oper_status=oper_status,
                 vlan=None if mode != "access" else vlan,
                 mode=mode,
+                speed=str(mbps) if mbps is not None else None,
+                duplex=info.get("duplex") or None,
             ))
         return out
 
@@ -159,7 +162,10 @@ class SSHDriver(DeviceDriver):
             desc = get_col("Name")
             status = get_col("Status")
             vlan = get_col("Vlan")
-            result[port] = {"desc": desc, "status": status, "vlan": vlan}
+            result[port] = {
+                "desc": desc, "status": status, "vlan": vlan,
+                "speed": get_col("Speed"), "duplex": get_col("Duplex"),
+            }
         return result
 
     def _parse_description_output(self, text: str) -> dict:
