@@ -525,24 +525,29 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 }
 .port-led {
   width: 0; height: 0;
-  border-left: 3.5px solid transparent;
-  border-right: 3.5px solid transparent;
-  border-top: 4px solid var(--jack-edge);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--jack-edge);
 }
 .port-up .port-led { border-top-color: var(--jack-edge-up); }
 .port-down .port-led { border-top-color: var(--jack-edge-down); }
 .port-admin-down .port-led { border-top-color: var(--jack-edge-admin); }
 /* A linked Cisco port blinks with traffic; stagger neighbours so the panel
-   looks alive instead of flashing in lockstep. */
+   looks alive instead of flashing in lockstep. The dim phase stays strongly
+   coloured (.45, not near-invisible) so on the cream plate a live port's LED
+   always reads as a blinking colour light rather than a white speck that
+   vanishes. */
 @keyframes port-led-blink {
-  0%, 64% { opacity: 1; }
-  65%, 100% { opacity: .12; }
+  0%, 60% { opacity: 1; }
+  61%, 100% { opacity: .45; }
 }
 .port-tile.port-up .port-led {
   animation: port-led-blink 1.5s linear infinite;
 }
-.port-grid .port-tile:nth-child(3n+2) .port-led { animation-delay: -.5s; }
-.port-grid .port-tile:nth-child(3n) .port-led { animation-delay: -1s; }
+.port-grid .port-tile:nth-child(3n+2) .port-led,
+.port-stack .port-tile:nth-child(3n+2) .port-led { animation-delay: -.5s; }
+.port-grid .port-tile:nth-child(3n) .port-led,
+.port-stack .port-tile:nth-child(3n) .port-led { animation-delay: -1s; }
 .port-jack {
   position: relative; display: block;
   width: 100%;
