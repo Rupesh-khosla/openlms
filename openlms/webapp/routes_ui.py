@@ -244,27 +244,35 @@ def _series_stats(pairs):
     }
 
 
-def _spark_series(pairs):
-    """Tiny inline sparkline geometry; the template only renders the paths."""
+def _spark_series(pairs, percent=False):
+    """Tiny inline sparkline geometry; the template only renders the paths.
+
+    Percent series share a fixed 0-100 axis so a nearly flat memory line is
+    not autoscaled into fake drama; plain series still fit their own range.
+    """
     if not pairs:
         return {"path": "", "area": ""}
     values = [float(value) for _, value in pairs]
-    lo, hi = min(values), max(values)
-    if hi - lo < 1.0:
-        lo, hi = lo - 1.0, hi + 1.0
+    if percent:
+        lo, hi = 0.0, 100.0
     else:
-        pad = (hi - lo) * 0.12
-        lo, hi = lo - pad, hi + pad
+        lo, hi = min(values), max(values)
+        if hi - lo < 1.0:
+            lo, hi = lo - 1.0, hi + 1.0
+        else:
+            pad = (hi - lo) * 0.12
+            lo, hi = lo - pad, hi + pad
     start, end = pairs[0][0], pairs[-1][0]
     span = max((end - start).total_seconds(), 1.0)
     if len(pairs) == 1:
-        y = _SPARK_HEIGHT / 2
+        y = _SPARK_HEIGHT - (min(max(values[0], lo), hi) - lo) / (hi - lo) * _SPARK_HEIGHT
         line = f"M0 {y:.2f} L{_SPARK_WIDTH:.2f} {y:.2f}"
     else:
         points = []
         for recorded_at, value in pairs:
             x = (recorded_at - start).total_seconds() / span * _SPARK_WIDTH
-            y = _SPARK_HEIGHT - (value - lo) / (hi - lo) * _SPARK_HEIGHT
+            v = min(max(float(value), lo), hi)
+            y = _SPARK_HEIGHT - (v - lo) / (hi - lo) * _SPARK_HEIGHT
             points.append(f"{x:.2f} {y:.2f}")
         line = "M" + " L".join(points)
     area = line + f" L{_SPARK_WIDTH:.2f} {_SPARK_HEIGHT:.2f} L0 {_SPARK_HEIGHT:.2f} Z"
@@ -301,7 +309,7 @@ def _metric_history(session, device_id: int, range_key: str) -> dict:
         "latest_at": latest.recorded_at if latest else None,
         "cpu": {
             "current": current_cpu,
-            "spark": _spark_series(_downsample(cpu_pairs)),
+            "spark": _spark_series(_downsample(cpu_pairs), percent=True),
             "window_points": len(cpu_pairs),
             **_series_stats(cpu_pairs),
         },
@@ -309,7 +317,7 @@ def _metric_history(session, device_id: int, range_key: str) -> dict:
             "current": current_mem,
             "used_mb": used_mb,
             "total_mb": total_mb,
-            "spark": _spark_series(_downsample(mem_pairs)),
+            "spark": _spark_series(_downsample(mem_pairs), percent=True),
             "window_points": len(mem_pairs),
             **_series_stats(mem_pairs),
         },

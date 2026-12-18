@@ -268,37 +268,6 @@
 </details>
 {% endmacro %}
 
-<section class="device-summary" aria-label="Device at a glance">
-  <div class="device-ident">
-    <span class="mono">{{ device.mgmt_ip }}</span>
-    <span class="muted" aria-hidden="true">·</span>
-    <span>{{ device.model or 'Unknown model' }}</span>
-    {% if device.site %}<span class="muted" aria-hidden="true">·</span><span>{{ device.site }}</span>{% endif %}
-    {% if device.role %}<span class="badge badge-muted">{{ device.role }}</span>{% endif %}
-  </div>
-  <div class="device-signals">
-    <a class="signal" href="{{ base_url }}?tab=interfaces">
-      <span class="signal-value">{{ if_up }}/{{ if_total }}</span>
-      <span class="signal-label">interfaces up</span>
-    </a>
-    <a class="signal signal-{{ 'critical' if open_critical_count else ('warning' if open_alert_count else 'ok') }}" href="{{ base_url }}?tab=alerts">
-      <span class="signal-value">{{ open_alert_count }}</span>
-      <span class="signal-label">open alerts</span>
-    </a>
-    {% if device.last_polled %}
-    <span class="signal" title="Last poll {{ device.last_polled | utc_to_local('%Y-%m-%d %H:%M') }}">
-      <span class="signal-value signal-value-time" data-reltime="{{ device.last_polled.isoformat() }}">{{ device.last_polled | utc_to_local('%H:%M') }}</span>
-      <span class="signal-label">last poll</span>
-    </span>
-    {% else %}
-    <span class="signal">
-      <span class="signal-value signal-value-time">never</span>
-      <span class="signal-label">last poll</span>
-    </span>
-    {% endif %}
-  </div>
-</section>
-
 <nav class="tabs device-tabs" aria-label="Device sections">
   {{ tab_link('overview', 'Overview') }}
   {{ tab_link('interfaces', 'Interfaces', if_total) }}
@@ -306,7 +275,7 @@
   {{ tab_link('spanning-tree', 'Spanning tree', stp|length) }}
   {{ tab_link('config', 'Config', version_count) }}
   {{ tab_link('syslog', 'Syslog', syslog_counts.total) }}
-  {{ tab_link('alerts', 'Alerts', open_alert_count) }}
+  {{ tab_link('alerts', 'Alerts') }}
 </nav>
 
 {% if active_tab == 'overview' and cred_notice == 'saved' %}
@@ -316,18 +285,39 @@
 {% endif %}
 
 {% if active_tab == 'overview' %}
-{% set edge_up = edge_ports|selectattr('oper_status', 'equalto', 'up')|list|length %}
 <div class="device-overview">
-  <section class="panel overview-span-12 port-panel">
-    <div class="panel-head port-panel-head">
-      <div class="port-panel-title">
-        <h2>Front panel <span class="port-panel-name">{{ device.model }}</span></h2>
-        <p class="muted small">{{ edge_ports|length }} access ports · {{ edge_up }} up · {{ edge_ports|length - edge_up }} down</p>
+  <section class="panel overview-span-12 switch-panel" aria-label="Front panel and status">
+    <h2 class="sr-only">Device front panel</h2>
+    <div class="switch-head">
+      <div class="switch-ident">
+        <span class="switch-addr mono">{{ device.mgmt_ip }}</span>
+        <span class="switch-model">{{ device.model or 'Unknown model' }}</span>
+        <span class="switch-role">
+          <span class="switch-role-label">Role / site</span>
+          {% include "partials/device_role.html" %}
+        </span>
       </div>
-      <label class="legend-toggle">
-        <input type="checkbox" data-legend-toggle checked>
-        <span>Show legends</span>
-      </label>
+      <div class="switch-signals">
+        <a class="signal" href="{{ base_url }}?tab=interfaces" title="Interfaces: {{ if_up }} up of {{ if_total }}">
+          <span class="signal-value">{{ if_up }}/{{ if_total }}</span>
+          <span class="signal-label">interfaces up</span>
+        </a>
+        <a class="signal signal-{{ 'critical' if open_critical_count else ('warning' if open_alert_count else 'ok') }}" href="{{ base_url }}?tab=alerts" title="Open alerts: {{ open_alert_count }}{% if open_critical_count %} ({{ open_critical_count }} critical){% endif %}">
+          <span class="signal-value">{{ open_alert_count }}</span>
+          <span class="signal-label">open alerts</span>
+        </a>
+        {% if device.last_polled %}
+        <span class="signal" title="Last poll {{ device.last_polled | utc_to_local('%Y-%m-%d %H:%M') }}">
+          <span class="signal-value signal-value-time" data-reltime="{{ device.last_polled.isoformat() }}">{{ device.last_polled | utc_to_local('%H:%M') }}</span>
+          <span class="signal-label">last poll</span>
+        </span>
+        {% else %}
+        <span class="signal">
+          <span class="signal-value signal-value-time">never</span>
+          <span class="signal-label">last poll</span>
+        </span>
+        {% endif %}
+      </div>
     </div>
     <div class="faceplate" data-faceplate>
       {% if faceplate_banks %}
@@ -387,13 +377,22 @@
         </dl>
       </div>
     </div>
+    <div class="switch-facts" role="group" aria-label="Device facts">
+      <dl class="switch-facts-list">
+        <div><dt>Serial</dt><dd class="mono">{{ device.serial or '—' }}</dd></div>
+        <div><dt>OS</dt><dd class="mono">{{ device.os_version or '—' }}</dd></div>
+        <div><dt>Image</dt><dd class="mono">{{ device.os_image or '—' }}</dd></div>
+        <div><dt>Uptime</dt><dd>{{ device.uptime or '—' }}</dd></div>
+        <div><dt>Last backup</dt><dd>{% if device.last_backup %}<span data-reltime="{{ device.last_backup.isoformat() }}" title="{{ device.last_backup | utc_to_local('%Y-%m-%d %H:%M') }}">{{ device.last_backup | utc_to_local('%m-%d %H:%M') }}</span>{% else %}never{% endif %}</dd></div>
+      </dl>
+    </div>
   </section>
 
   <section class="panel overview-span-7 health-panel">
     <div class="panel-head">
       <div>
         <h2>System</h2>
-        <p class="muted small">CPU and memory utilization</p>
+        <p class="muted small">CPU and memory</p>
       </div>
       <div class="toolbar range-tabs" role="group" aria-label="Metric history range">
         <a class="chip {{ 'active' if metric.range == '24h' }}" href="{{ base_url }}?tab=overview&amp;range=24h"{% if metric.range == '24h' %} aria-current="true"{% endif %}>24h</a>
@@ -404,33 +403,26 @@
     <div class="health-metrics">
       <div class="health-metric">
         <div class="health-metric-head">
-          <span class="health-label">CPU</span>
-          <span class="health-value">{% if metric.cpu.current is not none %}{{ metric.cpu.current|round|int }}<span class="unit">%</span>{% else %}—{% endif %}</span>
+          <span class="health-label" title="Five-second CPU utilization from show processes cpu">CPU <span class="health-unit">5s</span></span>
+          <span class="health-value"{% if metric.latest_at %} title="Latest sample {{ metric.latest_at | utc_to_local('%Y-%m-%d %H:%M') }}"{% endif %}>{% if metric.cpu.current is not none %}{{ metric.cpu.current|round|int }}<span class="unit">%</span>{% else %}—{% endif %}</span>
         </div>
         {{ sparkline(metric.cpu.spark, 'cpu') }}
         <div class="health-meta">
-          {% if metric.cpu.window_points %}{{ metric.range }} avg {{ metric.cpu.avg|round|int }}% · peak {{ metric.cpu.max|round|int }}%{% else %}No CPU samples in this window.{% endif %}
+          {% if metric.cpu.window_points %}{{ metric.range }} avg {{ metric.cpu.avg|round|int }}% · peak {{ metric.cpu.max|round|int }}% · {{ metric.cpu.window_points }} samples{% else %}No CPU samples in this window.{% endif %}
         </div>
       </div>
       <div class="health-metric">
         <div class="health-metric-head">
-          <span class="health-label">Memory</span>
-          <span class="health-value">{% if metric.mem.current is not none %}{{ metric.mem.current|round|int }}<span class="unit">%</span>{% else %}—{% endif %}</span>
+          <span class="health-label" title="Processor pool used / total from show processes memory">Memory <span class="health-unit">pool</span></span>
+          <span class="health-value"{% if metric.latest_at %} title="Latest sample {{ metric.latest_at | utc_to_local('%Y-%m-%d %H:%M') }}"{% endif %}>{% if metric.mem.current is not none %}{{ metric.mem.current|round|int }}<span class="unit">%</span>{% else %}—{% endif %}</span>
         </div>
         {{ sparkline(metric.mem.spark, 'mem') }}
         <div class="health-meta">
           {% if metric.mem.used_mb is not none %}{{ '%.1f'|format(metric.mem.used_mb) }} / {{ '%.1f'|format(metric.mem.total_mb) }} MB{% endif %}
-          {% if metric.mem.window_points %}{% if metric.mem.used_mb is not none %} · {% endif %}{{ metric.range }} peak {{ metric.mem.max|round|int }}%{% endif %}
+          {% if metric.mem.window_points %}{% if metric.mem.used_mb is not none %} · {% endif %}{{ metric.range }} peak {{ metric.mem.max|round|int }}% · {{ metric.mem.window_points }} samples{% endif %}
           {% if metric.mem.used_mb is none and not metric.mem.window_points %}No memory samples in this window.{% endif %}
         </div>
       </div>
-    </div>
-    <div class="health-foot">
-      <span>Uptime <strong>{{ device.uptime or '—' }}</strong></span>
-      {% if device.last_polled %}
-      <span>Last poll <strong data-reltime="{{ device.last_polled.isoformat() }}" title="{{ device.last_polled | utc_to_local('%Y-%m-%d %H:%M') }}">{{ device.last_polled | utc_to_local('%m-%d %H:%M') }}</strong></span>
-      {% endif %}
-      <span>{{ metric.samples }} samples</span>
     </div>
   </section>
 
@@ -438,7 +430,7 @@
     <div class="panel-head">
       <div>
         <h2>Needs attention</h2>
-        <p class="muted small">{{ open_alert_count }} open{% if open_critical_count %} · {{ open_critical_count }} critical{% endif %}</p>
+        {% if open_critical_count %}<p class="muted small">{{ open_critical_count }} critical</p>{% endif %}
       </div>
       <a class="btn btn-mini" href="{{ base_url }}?tab=alerts">View all</a>
     </div>
@@ -478,7 +470,7 @@
     {% endif %}
   </section>
 
-  <section class="panel overview-span-4">
+  <section class="panel overview-span-6">
     <div class="panel-head">
       <div>
         <h2>Topology</h2>
@@ -516,28 +508,7 @@
     </div>
   </section>
 
-  <section class="panel overview-span-4">
-    <div class="panel-head">
-      <div>
-        <h2>Facts</h2>
-        <p class="muted small">Identity and collection</p>
-      </div>
-    </div>
-    <dl class="fact-list">
-      <div><dt>Serial</dt><dd class="mono">{{ device.serial or '—' }}</dd></div>
-      <div><dt>OS version</dt><dd class="mono">{{ device.os_version or '—' }}</dd></div>
-      <div><dt>Image</dt><dd class="mono small">{{ device.os_image or '—' }}</dd></div>
-      <div><dt>Last backup</dt><dd>{% if device.last_backup %}<span data-reltime="{{ device.last_backup.isoformat() }}" title="{{ device.last_backup | utc_to_local('%Y-%m-%d %H:%M') }}">{{ device.last_backup | utc_to_local('%m-%d %H:%M') }}</span>{% else %}never{% endif %}</dd></div>
-      <div><dt>State</dt><dd>{{ device.state or '—' }}</dd></div>
-      <div><dt>Source</dt><dd class="mono small">{{ device.source or '—' }}</dd></div>
-    </dl>
-    <div class="fact-role">
-      <span class="card-label">Role / site</span>
-      {% include "partials/device_role.html" %}
-    </div>
-  </section>
-
-  <section class="panel overview-span-4 syslog-panel">
+  <section class="panel overview-span-6 syslog-panel">
     <div class="panel-head">
       <div>
         <h2>Recent syslog</h2>

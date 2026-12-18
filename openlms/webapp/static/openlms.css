@@ -320,18 +320,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .tab-count { margin-left: 6px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: inherit; }
 
 /* --- device workspace: signal strip, tabs, feeds, disclosures --- */
-.device-summary {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: var(--space-4); flex-wrap: wrap;
-  background: var(--bg-panel); border: 1px solid var(--panel-border);
-  border-radius: var(--panel-radius); padding: 12px var(--space-5);
-  margin-bottom: var(--space-4); box-shadow: var(--shadow-panel);
-}
-.device-ident {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  min-width: 0; color: var(--text-muted); font-size: var(--text-sm);
-}
-.device-signals { display: flex; flex-wrap: wrap; gap: 2px; }
 .signal {
   display: flex; flex-direction: column; gap: 1px; min-width: 78px;
   padding: 6px 12px; border: 1px solid transparent; border-radius: var(--radius-md);
@@ -362,6 +350,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 }
 .overview-span-12 { grid-column: span 12; }
 .overview-span-7 { grid-column: span 7; }
+.overview-span-6 { grid-column: span 6; }
 .overview-span-5 { grid-column: span 5; }
 .overview-span-4 { grid-column: span 4; }
 .device-overview .panel-head {
@@ -372,35 +361,45 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .device-overview .panel-head p { margin: 4px 0 0; }
 .device-overview .panel-head > div { min-width: 0; }
 
-/* Front panel: a physical faceplate, not a data table clone. */
-.port-panel { padding: 0; overflow: visible; }
-.port-panel .panel-head {
-  padding: var(--panel-padding); padding-bottom: var(--space-3);
-  margin-bottom: 0;
+/* Front panel: identity, live signals and facts share one switch card. */
+.switch-panel { padding: 0; }
+.switch-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-4); flex-wrap: wrap;
+  padding: 12px var(--space-5);
 }
-.port-panel-title { min-width: 0; }
-.port-panel-head h2 {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
-  margin: 0;
+.switch-ident {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  min-width: 0;
 }
-.port-panel-name {
-  color: var(--text-muted);
-  font-size: var(--text-lg); font-weight: var(--weight-regular);
-  letter-spacing: var(--tracking-snug);
+.switch-addr { font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.switch-model { color: var(--text-muted); font-size: var(--text-sm); }
+.switch-role { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+.switch-role-label {
+  color: var(--text-muted); font-size: var(--text-xs);
+  font-weight: var(--weight-semibold); text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
 }
-.port-panel-head p { margin: 4px 0 0; }
-.legend-toggle {
-  display: inline-flex; align-items: center; gap: 8px;
-  flex: 0 0 auto; padding: 4px 2px;
-  color: var(--text-muted); font-size: var(--text-sm);
-  cursor: pointer; user-select: none; white-space: nowrap;
+.switch-signals { display: flex; flex-wrap: wrap; gap: 2px; }
+.switch-facts {
+  padding: 10px var(--space-5) 12px;
+  border-top: 1px solid var(--border-subtle);
 }
-.legend-toggle:hover { color: var(--text-primary); }
-.legend-toggle input {
-  width: 16px; height: 16px; margin: 0;
-  accent-color: var(--accent-fill); cursor: pointer;
+.switch-facts-list {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 6px 20px; margin: 0;
 }
-.legend-toggle input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.switch-facts-list > div {
+  display: flex; align-items: baseline; gap: 6px; min-width: 0;
+}
+.switch-facts-list dt {
+  color: var(--text-muted); font-size: var(--text-xs);
+  font-weight: var(--weight-semibold); text-transform: uppercase;
+  letter-spacing: var(--tracking-caps); white-space: nowrap;
+}
+.switch-facts-list dd {
+  margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere;
+}
 
 .faceplate {
   position: relative;
@@ -643,7 +642,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .range-tabs { margin: 0; gap: 2px; flex-wrap: nowrap; }
 .range-tabs .chip { padding: 3px 10px; }
 .health-panel { display: flex; flex-direction: column; }
-.health-panel .health-foot { margin-top: auto; }
 .health-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
 .health-metric { min-width: 0; }
 .health-metric + .health-metric { border-left: 1px solid var(--border); padding-left: var(--space-5); }
@@ -653,6 +651,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   font-weight: var(--weight-semibold); text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
 }
+.health-unit { font-weight: var(--weight-regular); letter-spacing: 0; text-transform: none; }
 .health-value {
   font-size: 30px; line-height: var(--leading-tight);
   font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight);
@@ -682,14 +681,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   color: var(--text-muted); font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
-.health-foot {
-  display: flex; flex-wrap: wrap; gap: 6px 20px;
-  margin-top: var(--space-4); padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-  color: var(--text-muted); font-size: var(--text-sm);
-}
-.health-foot strong { color: var(--text); font-weight: var(--weight-semibold); }
-
 /* Attention groups by failure kind instead of repeating one row per port. */
 .attention-panel { display: flex; flex-direction: column; }
 .attention-list { list-style: none; margin: 0; padding: 0; }
@@ -732,15 +723,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .mini-rows { display: flex; flex-direction: column; gap: 4px; }
 .mini-row { display: flex; justify-content: space-between; gap: 12px; }
 
-.fact-list { margin: 0; }
-.fact-list > div {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
-  padding: 6px 0; border-bottom: 1px dashed var(--border);
-}
-.fact-list dt { flex: 0 0 auto; color: var(--text-muted); font-size: var(--text-sm); }
-.fact-list dd { min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; font-size: var(--text-sm); }
-.fact-role { display: flex; flex-direction: column; gap: 6px; margin-top: var(--space-3); }
-.fact-role .card-label { margin-bottom: 0; }
 .role-select {
   max-width: 100%; padding: 4px 8px;
   background: var(--surface-input); color: var(--text);
@@ -787,15 +769,16 @@ tr[id^="iface-"]:target { background: var(--tint-info-bg); }
   .overview-span-4 { grid-column: span 6; }
 }
 @media (max-width: 900px) {
-  .overview-span-4 { grid-column: span 12; }
+  .overview-span-4, .overview-span-6 { grid-column: span 12; }
 }
 @media (max-width: 768px) {
-  .port-panel .panel-head { padding: 14px 14px 12px; }
+  .switch-head { padding: 12px 14px; }
+  .switch-facts { padding: 10px 14px 12px; }
   .faceplate { padding: var(--space-3) 14px; }
 }
 @media (max-width: 640px) {
   .device-overview { gap: var(--space-3); }
-  .port-panel .panel-head { flex-direction: column; }
+  .switch-head { flex-direction: column; align-items: flex-start; }
   .health-metrics { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .health-metric + .health-metric {
     border-left: 0; border-top: 1px solid var(--border);
@@ -803,7 +786,8 @@ tr[id^="iface-"]:target { background: var(--tint-info-bg); }
   }
 }
 @media (max-width: 400px) {
-  .port-panel .panel-head { padding: 12px 10px 10px; }
+  .switch-head { padding: 12px 10px 10px; }
+  .switch-facts { padding: 10px 10px 12px; }
   .faceplate { padding: 10px; }
   .access-disclosure > summary { padding: 14px 12px; }
   .access-body { padding: 12px 12px 16px; }
@@ -1292,8 +1276,8 @@ img, svg { max-width: 100%; }
   .facts { gap: 4px 12px; }
   .tabs { gap: 4px; }
   .tabs a { padding: 6px 10px; font-size: 11px; }
-  .device-summary { padding: 10px 12px; gap: 10px; }
-  .device-signals { width: 100%; gap: 0; }
+  .switch-head { padding: 10px 12px; gap: 10px; }
+  .switch-signals { width: 100%; gap: 0; }
   .signal { flex: 1 1 30%; min-width: 0; padding: 5px 8px; }
   .signal-value { font-size: var(--text-lg); }
   .signal-label { letter-spacing: 0.3px; }

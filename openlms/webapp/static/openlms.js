@@ -1069,7 +1069,6 @@
 (function () {
   "use strict";
 
-  var LEGEND_KEY = "openlms.faceplate.legend";
   var panel = null;
   var popover = null;
   var fields = {};
@@ -1079,35 +1078,6 @@
     if (state === "up") return "badge badge-ok";
     if (state === "admin down") return "badge badge-muted";
     return "badge badge-warning";
-  }
-
-  function readLegendPref() {
-    try {
-      return window.localStorage.getItem(LEGEND_KEY);
-    } catch (err) {
-      return null;
-    }
-  }
-
-  function writeLegendPref(value) {
-    try {
-      window.localStorage.setItem(LEGEND_KEY, value);
-    } catch (err) {
-      /* Private mode: the toggle still works for this page view. */
-    }
-  }
-
-  function bindLegend() {
-    var root = panel && panel.closest ? panel.closest(".port-panel") : null;
-    var input = root ? root.querySelector("[data-legend-toggle]") : null;
-    var legend = root ? root.querySelector("[data-port-legend]") : null;
-    if (!input || !legend) return;
-    if (readLegendPref() === "off") input.checked = false;
-    legend.hidden = !input.checked;
-    input.addEventListener("change", function () {
-      legend.hidden = !input.checked;
-      writeLegendPref(input.checked ? "on" : "off");
-    });
   }
 
   function bind() {
@@ -1127,7 +1097,6 @@
         if (key) fields[key] = node;
       }
     );
-    bindLegend();
   }
 
   function fill(tile) {

@@ -446,7 +446,7 @@ def test_device_detail_discloses_one_section_at_a_time(seeded, client):
     overview = client.get(f"/devices/{dev_id}")
     assert overview.status_code == 200
     assert 'class="tabs device-tabs"' in overview.text
-    assert "Facts" in overview.text
+    assert "Needs attention" in overview.text
     assert "Recent syslog" in overview.text
     # The STP table belongs to its own tab, not the default overview.
     assert "Root cost" not in overview.text
@@ -454,12 +454,12 @@ def test_device_detail_discloses_one_section_at_a_time(seeded, client):
     stp = client.get(f"/devices/{dev_id}?tab=spanning-tree")
     assert stp.status_code == 200
     assert "Root cost" in stp.text
-    assert "Facts" not in stp.text
+    assert "Needs attention" not in stp.text
 
     # Unknown tabs fall back to the overview instead of rendering nothing.
     fallback = client.get(f"/devices/{dev_id}?tab=not-a-tab")
     assert fallback.status_code == 200
-    assert "Facts" in fallback.text
+    assert "Needs attention" in fallback.text
     assert "Root cost" not in fallback.text
 
 
