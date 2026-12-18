@@ -561,6 +561,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 }
 .jack-cavity { fill: var(--jack-cavity); stroke: none; }
 .jack-pins { fill: none; stroke: var(--jack-pin); stroke-width: 1.5; stroke-linecap: round; }
+.jack-bail { fill: none; stroke: var(--jack-pin); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .port-sfp .jack-shell { fill: var(--jack-fill-sfp); stroke: var(--jack-edge-sfp); }
 /* Link state wins over the SFP cage tint: a down jack is red and an admin-down
    jack is black, while live SFP ports follow their link speed below. */
@@ -598,10 +599,20 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .legend-jack.is-admin-down { border-color: var(--jack-edge-admin); }
 .legend-jack.is-admin-down::after { background: var(--jack-fill-admin); }
 .legend-jack.is-sfp {
-  width: 24px; border-radius: 1px;
+  width: 26px; border-radius: 2px;
   border-color: var(--jack-edge-sfp);
+  background: var(--jack-fill-sfp);
 }
-.legend-jack.is-sfp::after { background: var(--jack-fill-sfp); }
+.legend-jack.is-sfp::after {
+  inset: 3px 5px auto; height: 4px;
+  border-radius: 1px; background: var(--jack-cavity);
+}
+.legend-jack.is-sfp::before {
+  content: ""; position: absolute;
+  left: 9px; right: 9px; bottom: 2px; height: 3px;
+  border: 1.5px solid var(--jack-pin); border-top: 0;
+  border-radius: 0 0 2px 2px;
+}
 .legend-dot {
   width: 11px; height: 11px; border-radius: 3px;
   border: 2px solid var(--jack-edge);
