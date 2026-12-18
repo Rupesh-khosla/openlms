@@ -120,7 +120,27 @@ def _speed_bucket(value) -> str:
     return "10m"
 
 
-def _faceplate_bank(bank_ifaces, label):
+# Catalyst model names encode the copper front-port count (C2960S-24TD-L,
+# C9200L-24T-4X, C3750X-24). Ports past that block (25-26, 25-28) are the
+# SFP/SFP+ cages even when the SNMP inventory names them Gi1/0/25+.
+_MODEL_COPPER_RE = re.compile(r"-(\d{2})(?=[A-Z-]|$)")
+_COPPER_PREFIXES = ("Fa", "Gi")
+
+
+def _model_copper_ports(model):
+    match = _MODEL_COPPER_RE.search(model or "")
+    return int(match.group(1)) if match else None
+
+
+def _is_copper_port(name, copper_count):
+    """True when a port is a copper RJ45 jack within the model's copper block."""
+    if _port_prefix(name) not in _COPPER_PREFIXES:
+        return False
+    number = _port_number(name)
+    return number is None or number <= copper_count
+
+
+def _faceplate_bank(bank_ifaces, label, copper_count=None):
     """Split one physical bank into its copper plate and uplink stack."""
     groups = {}
     for interface in bank_ifaces:
@@ -137,24 +157,35 @@ def _faceplate_bank(bank_ifaces, label):
         )
 
     access_group = min(groups, key=group_rank)
-    access_ports = [] if all(_is_mgmt_port(i) for i in bank_ifaces) \
-        else groups[access_group]
-    access_names = {i.name for i in access_ports}
-    trunk_numbers = [
-        _port_number(i.name) for i in access_ports
-        if i.mode == "trunk" and _port_number(i.name) is not None
-    ]
-    if trunk_numbers:
-        split_at = min(trunk_numbers)
-        kept = [
-            i for i in access_ports
-            if _port_number(i.name) is None or _port_number(i.name) < split_at
+    if all(_is_mgmt_port(i) for i in bank_ifaces):
+        access_ports = []
+    elif copper_count is not None:
+        # The model's copper block is fixed hardware. A trunk role does not
+        # turn a copper jack into an SFP cage, and multiple copper trunks
+        # (common on edge switches) must not collapse the access plate.
+        access_ports = [
+            i for i in groups[access_group]
+            if _is_copper_port(i.name, copper_count)
         ]
-        # A trunk in the middle of the copper block must not collapse the
-        # access plate; only honour the split when most ports remain.
-        if kept and len(kept) * 2 >= len(access_ports):
-            access_names = {i.name for i in kept}
+    else:
+        access_ports = list(groups[access_group])
+        trunk_numbers = [
+            _port_number(i.name) for i in access_ports
+            if i.mode == "trunk" and _port_number(i.name) is not None
+        ]
+        if trunk_numbers:
+            split_at = min(trunk_numbers)
+            kept = [
+                i for i in access_ports
+                if _port_number(i.name) is None
+                or _port_number(i.name) < split_at
+            ]
+            # A trunk in the middle of the copper block must not collapse the
+            # access plate; only honour the split when most ports remain.
+            if kept and len(kept) * 2 >= len(access_ports):
+                access_ports = kept
 
+    access_names = {i.name for i in access_ports}
     access = [i for i in bank_ifaces if i.name in access_names]
     side = [i for i in bank_ifaces if i.name not in access_names]
     side.sort(key=lambda i: (_is_mgmt_port(i), _natural_key(i.name)))
@@ -174,7 +205,9 @@ def _faceplate_bank(bank_ifaces, label):
         number = _port_number(i.name)
         if _is_mgmt_port(i):
             side_label = "MGMT"
-        elif multi_prefix and number is not None:
+        elif number is not None and (
+            multi_prefix or _port_prefix(i.name) not in _COPPER_PREFIXES
+        ):
             side_label = f"{_port_prefix(i.name)} {number}"
         else:
             side_label = str(number) if number is not None else i.name
@@ -184,6 +217,12 @@ def _faceplate_bank(bank_ifaces, label):
             "cage": not i.name.startswith(("Fa", "Mg")),
             "speed": _speed_bucket(getattr(i, "speed", None)),
         })
+    # Two module groups can share a prefix (Te1/0/1 and Te1/1/1); fall back to
+    # full names when the short labels would collide.
+    labels = [tile["label"] for tile in side_tiles]
+    if len(labels) != len(set(labels)):
+        for tile in side_tiles:
+            tile["label"] = tile["port"].name
     return {
         "label": label,
         "access": access_tiles,
@@ -193,8 +232,9 @@ def _faceplate_bank(bank_ifaces, label):
     }
 
 
-def _build_faceplate(interfaces):
+def _build_faceplate(interfaces, model=None):
     """Physical faceplate banks: one chassis per stack member, else one."""
+    copper_count = _model_copper_ports(model)
     physical = [i for i in interfaces if _is_physical_port(i.name)]
     front = [i for i in physical if not _is_rear_port(i.name)]
     # A device that only exposes a service port still needs one honest jack.
@@ -211,9 +251,10 @@ def _build_faceplate(interfaces):
                 if _port_member(i.name) == member
                 or (index == 0 and _port_member(i.name) is None)
             ]
-            banks.append(_faceplate_bank(bank_ifaces, f"Member {member}"))
+            banks.append(_faceplate_bank(
+                bank_ifaces, f"Member {member}", copper_count))
     elif physical:
-        banks.append(_faceplate_bank(physical, "Access"))
+        banks.append(_faceplate_bank(physical, "Access", copper_count))
     return [bank for bank in banks if bank["access"] or bank["side"]]
 
 
@@ -801,7 +842,7 @@ def device_detail(request: Request, device_id: int, tab: str = "overview",
         # Build the physical faceplate. Stacks get one bank per member so
         # member 2's copper ports are not mistaken for 37 uplinks, and logical
         # interfaces (port-channels, SVIs) are left off the panel entirely.
-        faceplate_banks = _build_faceplate(interfaces)
+        faceplate_banks = _build_faceplate(interfaces, model=device.model)
         edge_ports = [p for bank in faceplate_banks for p in bank["access_ports"]]
         side_ports = [p for bank in faceplate_banks for p in bank["side_ports"]]
         featured_port = (
