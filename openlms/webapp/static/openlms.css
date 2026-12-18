@@ -552,7 +552,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   aspect-ratio: 48 / 34;
 }
 .jack-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.port-grid .port-tile:nth-child(even) .jack-svg { transform: rotate(180deg); }
 .jack-shell {
   fill: var(--jack-body);
   stroke: var(--jack-edge);
@@ -561,14 +560,15 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 }
 .jack-cavity { fill: var(--jack-cavity); stroke: none; }
 .jack-pins { fill: none; stroke: var(--jack-pin); stroke-width: 1.5; stroke-linecap: round; }
-.jack-bail { fill: none; stroke: var(--jack-pin); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.jack-bail { fill: none; stroke: var(--jack-pin); stroke-width: 2.4; stroke-linecap: round; }
 .port-sfp .jack-shell { fill: var(--jack-fill-sfp); stroke: var(--jack-edge-sfp); }
 /* Link state wins over the SFP cage tint: a down jack is red and an admin-down
    jack is black, while live SFP ports follow their link speed below. */
 .port-up .jack-shell { stroke: var(--jack-edge-up); fill: var(--jack-fill-up); }
 .port-down .jack-shell { stroke: var(--jack-edge-down); fill: var(--jack-fill-down); }
 .port-admin-down .jack-shell { fill: var(--jack-fill-admin); stroke: var(--jack-edge-admin); }
-.port-admin-down .jack-pins { stroke: var(--jack-edge); opacity: .45; }
+.port-admin-down .jack-pins,
+.port-admin-down .jack-bail { stroke: var(--jack-edge); opacity: .45; }
 /* Link speed wins on a live port: 1G green, 100M amber, 10M red. */
 .speed-1g .jack-shell { fill: var(--jack-fill-1g); stroke: var(--jack-edge-1g); }
 .speed-100m .jack-shell { fill: var(--jack-fill-100m); stroke: var(--jack-edge-100m); }
@@ -599,19 +599,18 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .legend-jack.is-admin-down { border-color: var(--jack-edge-admin); }
 .legend-jack.is-admin-down::after { background: var(--jack-fill-admin); }
 .legend-jack.is-sfp {
-  width: 26px; border-radius: 2px;
+  width: 24px; border-radius: 3px;
   border-color: var(--jack-edge-sfp);
   background: var(--jack-fill-sfp);
 }
 .legend-jack.is-sfp::after {
-  inset: 3px 5px auto; height: 4px;
+  inset: 2px 4px auto; height: 3px;
   border-radius: 1px; background: var(--jack-cavity);
 }
 .legend-jack.is-sfp::before {
   content: ""; position: absolute;
-  left: 9px; right: 9px; bottom: 2px; height: 3px;
-  border: 1.5px solid var(--jack-pin); border-top: 0;
-  border-radius: 0 0 2px 2px;
+  left: 7px; right: 7px; bottom: 1px; height: 2px;
+  border-radius: 1px; background: var(--jack-pin);
 }
 .legend-dot {
   width: 11px; height: 11px; border-radius: 3px;
