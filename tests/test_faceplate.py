@@ -204,3 +204,14 @@ def test_sfp_cage_colour_does_not_override_link_state():
         ".speed-10m .jack-shell",
     ):
         assert sfp < css.index(rule), f"{rule} must win over .port-sfp"
+
+
+def test_sfp_cage_markup_draws_duplex_lc_ports():
+    """The SFP silhouette is a chamfered cage with twin LC ports and a bail bar."""
+    root = Path(__file__).resolve().parent.parent / "openlms" / "webapp"
+    template = (root / "templates" / "device_detail.html").read_text(encoding="utf-8")
+    css = (root / "static" / "openlms.css").read_text(encoding="utf-8")
+    assert template.count('class="jack-lc"') == 2
+    assert 'class="jack-bail"' in template
+    assert ".jack-lc" in css
+    assert ".port-admin-down .jack-lc" in css
