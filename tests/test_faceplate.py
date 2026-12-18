@@ -1,4 +1,5 @@
 """Faceplate grouping: stacks need one bank per member, not one giant uplink pile."""
+from pathlib import Path
 from types import SimpleNamespace
 
 from openlms.webapp.routes_ui import _build_faceplate, _speed_bucket
@@ -187,3 +188,19 @@ def test_tiles_carry_the_speed_bucket_for_live_ports():
         "Gi1/0/4": "", "Gi1/0/5": "",
     }
     assert bank["side"][0]["speed"] == "1g"
+
+
+def test_sfp_cage_colour_does_not_override_link_state():
+    """Admin-down and down SFP cages must show their state, not purple."""
+    css = (Path(__file__).resolve().parent.parent / "openlms" / "webapp"
+           / "static" / "openlms.css").read_text(encoding="utf-8")
+    sfp = css.index(".port-sfp .jack-shell")
+    for rule in (
+        ".port-up .jack-shell",
+        ".port-down .jack-shell",
+        ".port-admin-down .jack-shell",
+        ".speed-1g .jack-shell",
+        ".speed-100m .jack-shell",
+        ".speed-10m .jack-shell",
+    ):
+        assert sfp < css.index(rule), f"{rule} must win over .port-sfp"

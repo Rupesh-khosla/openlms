@@ -561,11 +561,13 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 }
 .jack-cavity { fill: var(--jack-cavity); stroke: none; }
 .jack-pins { fill: none; stroke: var(--jack-pin); stroke-width: 1.5; stroke-linecap: round; }
+.port-sfp .jack-shell { fill: var(--jack-fill-sfp); stroke: var(--jack-edge-sfp); }
+/* Link state wins over the SFP cage tint: a down jack is red and an admin-down
+   jack is black, while live SFP ports follow their link speed below. */
 .port-up .jack-shell { stroke: var(--jack-edge-up); fill: var(--jack-fill-up); }
 .port-down .jack-shell { stroke: var(--jack-edge-down); fill: var(--jack-fill-down); }
 .port-admin-down .jack-shell { fill: var(--jack-fill-admin); stroke: var(--jack-edge-admin); }
 .port-admin-down .jack-pins { stroke: var(--jack-edge); opacity: .45; }
-.port-sfp .jack-shell { fill: var(--jack-fill-sfp); stroke: var(--jack-edge-sfp); }
 /* Link speed wins on a live port: 1G green, 100M amber, 10M red. */
 .speed-1g .jack-shell { fill: var(--jack-fill-1g); stroke: var(--jack-edge-1g); }
 .speed-100m .jack-shell { fill: var(--jack-fill-100m); stroke: var(--jack-edge-100m); }
