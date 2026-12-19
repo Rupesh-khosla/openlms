@@ -405,27 +405,39 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   position: relative;
   padding: var(--space-4) var(--space-5) var(--space-3);
   background:
-    linear-gradient(180deg, var(--surface-sunken), var(--surface-sunken) 72%, transparent),
-    var(--surface-panel);
-  border-top: 1px solid var(--border-subtle);
+    radial-gradient(120% 90% at 50% 0%, var(--faceplate-stage-glow), transparent 68%),
+    linear-gradient(180deg, var(--faceplate-stage-bg), var(--surface-panel));
+  border-top: 1px solid var(--faceplate-stage-edge);
   border-bottom: 1px solid var(--border-subtle);
 }
 .faceplate-scroll {
   width: 100%; overflow-x: auto; overflow-y: hidden;
-  padding: 12px 6px 14px;
+  padding: 12px 14px 16px;
   scrollbar-width: thin;
 }
+.fp-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .fp-unit { width: 100%; margin: 0 auto; }
 .fp-unit + .fp-unit { margin-top: 16px; }
 .fp-stack-label {
-  display: flex; align-items: baseline; justify-content: space-between;
-  gap: 8px; margin: 0 2px 6px;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin: 0 1px 6px;
   color: var(--text-secondary); font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
+}
+.fp-stack-label > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.fp-stack-label > span:first-child::before {
+  content: ""; width: 3px; height: 10px; border-radius: 1px;
+  background: var(--accent);
 }
 .fp-stack-model {
   color: var(--text-muted); font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
+}
+.faceplate > .empty-hint {
+  max-width: 440px; margin: 8px auto 14px; padding: 24px 20px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-lg);
+  background: var(--surface-panel); color: var(--text-muted);
+  font-size: var(--text-sm); text-align: center;
 }
 
 /* Per-model Cisco chassis shell. Each hardware family overrides the finish
@@ -442,46 +454,54 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-ink-dim: var(--hw-ink-dim);
   --fp-face-edge: var(--hw-charcoal-500);
   --fp-face-shadow: var(--hw-black);
+  --fp-sysled-ring: var(--hw-vent-hole);
   --fp-block-bg: var(--hw-port-dark);
-  --fp-block-edge: var(--hw-trim-yellow-dim);
-  --fp-block-hi: var(--hw-charcoal-600);
+  --fp-block-edge: var(--hw-trim-yellow-hairline);
   --fp-block-ink: var(--hw-ink-light);
+  --fp-block-shade: var(--hw-port-shade);
   --fp-bay-bg: var(--hw-charcoal-950);
   --fp-bay-edge: var(--hw-charcoal-500);
   --fp-bay-ink: var(--hw-ink-light);
+  --fp-bay-shade: var(--hw-port-shade);
   position: relative;
   width: 100%;
-  min-width: calc(178px + var(--fp-columns, 12) * 37px + 118px);
-  padding: 6px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, var(--fp-frame-top) 0, var(--fp-frame-mid) 14%, var(--fp-frame-mid) 84%, var(--fp-frame-low) 100%);
+  min-width: calc(206px + var(--fp-columns, 12) * 37px + 118px);
+  padding: 7px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, var(--fp-frame-top) 0, var(--fp-frame-mid) 12%, var(--fp-frame-mid) 88%, var(--fp-frame-low) 100%);
   box-shadow:
-    inset 0 1px 0 var(--fp-face-edge),
+    inset 0 1px 0 var(--hw-panel-sheen),
     inset 0 -1px 0 var(--fp-frame-low),
-    0 16px 26px -18px var(--shadow-color);
+    0 0 0 1px var(--fp-frame-low),
+    0 14px 24px -16px var(--shadow-color);
 }
-/* Rack ears with two mounting holes, tucked against the chassis ends. */
+/* Rack ears with two mounting holes, bolted to the chassis ends. */
 .faceplate-chassis::before,
 .faceplate-chassis::after {
   content: "";
-  position: absolute; top: 10px; bottom: 10px; width: 6px;
-  border-radius: 2px;
+  position: absolute; top: 15px; bottom: 15px; width: 10px;
   background:
-    radial-gradient(circle at 50% 24%, var(--hw-vent-hole) 1.2px, transparent 1.6px),
-    radial-gradient(circle at 50% 76%, var(--hw-vent-hole) 1.2px, transparent 1.6px),
-    linear-gradient(180deg, var(--fp-frame-top), var(--fp-frame-low));
-  box-shadow: inset 0 1px 0 var(--fp-face-edge);
+    radial-gradient(circle at 50% 22%, var(--hw-vent-hole) 0 1.4px, var(--hw-charcoal-400) 1.7px 2.4px, transparent 2.7px),
+    radial-gradient(circle at 50% 78%, var(--hw-vent-hole) 0 1.4px, var(--hw-charcoal-400) 1.7px 2.4px, transparent 2.7px),
+    linear-gradient(180deg, var(--fp-frame-top) 0, var(--fp-frame-mid) 42%, var(--fp-frame-low) 100%);
+  box-shadow:
+    inset 0 1px 0 var(--hw-panel-sheen),
+    inset 0 -1px 0 var(--fp-frame-low),
+    0 0 0 1px var(--fp-frame-low),
+    0 2px 4px -2px var(--hw-port-shade);
 }
-.faceplate-chassis::before { left: -3px; }
-.faceplate-chassis::after { right: -3px; }
+.faceplate-chassis::before { left: -9px; border-radius: 3px 0 0 3px; }
+.faceplate-chassis::after { right: -9px; border-radius: 0 3px 3px 0; }
 .fp-face {
   display: flex;
   align-items: stretch;
   gap: 9px;
-  min-height: 96px;
-  padding: 9px 10px 10px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, var(--fp-face-top) 0, var(--fp-face-mid) 14%, var(--fp-face-mid) 86%, var(--fp-face-bot) 100%);
+  min-height: 98px;
+  padding: 10px 11px;
+  border-radius: 2px;
+  background:
+    linear-gradient(180deg, var(--hw-panel-sheen) 0, transparent 26%),
+    linear-gradient(180deg, var(--fp-face-top) 0, var(--fp-face-mid) 14%, var(--fp-face-mid) 86%, var(--fp-face-bot) 100%);
   box-shadow:
     inset 0 1px 0 var(--fp-face-edge),
     inset 0 -1px 0 var(--fp-face-shadow);
@@ -494,6 +514,8 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   gap: 4px; padding: 2px 0;
   color: var(--fp-face-ink);
 }
+.fp-brand-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.fp-logo { flex: 0 0 auto; width: 26px; height: 12px; fill: currentColor; }
 .fp-brand {
   font-size: 9px; line-height: 1; font-weight: 800;
   letter-spacing: .16em;
@@ -503,67 +525,101 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   letter-spacing: .02em; color: var(--fp-face-ink-dim);
   overflow-wrap: anywhere;
 }
-.fp-sysleds { display: flex; align-items: center; gap: 4px; }
-.fp-sysleds i {
-  width: 5px; height: 5px; border-radius: 50%;
-  background: var(--hw-led-green);
-  box-shadow: 0 0 0 1px var(--hw-vent-hole);
+.fp-sysleds { display: flex; align-items: center; gap: 5px; }
+.fp-sysled {
+  display: inline-flex; align-items: center; gap: 2px;
+  color: var(--fp-face-ink-dim);
+  font-size: 5.5px; line-height: 1; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
 }
-.fp-sysleds i:nth-child(2) { background: var(--hw-led-amber); }
-.fp-sysleds i:nth-child(3) { background: var(--hw-led-off); }
+.fp-sysled i {
+  flex: 0 0 auto;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--hw-led-off);
+  box-shadow: 0 0 0 1px var(--fp-sysled-ring);
+}
+.fp-sysled.is-on i { background: var(--hw-led-green); }
+.fp-sysled.is-amber i { background: var(--hw-led-amber); }
 
-/* Decorative service cluster (mode button, USB, console, mgmt, UID/vent).
-   Which pieces show depends on the hardware family. */
+/* Decorative service cluster (UID, mode button, USB, console, MGMT, vents).
+   Each glyph carries a tiny silkscreen caption; hardware families show only
+   the features their real front panel has. */
 .fp-service {
   order: 4; flex: 0 0 46px; min-width: 46px;
   display: flex; flex-direction: column; align-items: center;
-  justify-content: space-evenly; gap: 5px;
+  justify-content: center; gap: 6px;
 }
-.fp-service > span { display: none; }
+.fp-feat {
+  display: none; flex-direction: column; align-items: center; gap: 2px;
+  color: var(--fp-face-ink-dim);
+}
+.fp-feat-label {
+  font-size: 5.5px; line-height: 1; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+}
+.fp-glyph { position: relative; display: block; flex: 0 0 auto; }
 .fp-service .fp-mode,
 .fp-service .fp-usb,
-.fp-service .fp-console { display: block; }
+.fp-service .fp-console { display: flex; }
 .fp-c2960 .fp-mgmt, .fp-c2960s .fp-mgmt,
-.fp-c2960x .fp-mgmt, .fp-c9200 .fp-mgmt { display: block; }
-.fp-c9200 .fp-uid { display: block; }
-.fp-c4500x .fp-vents { display: block; }
+.fp-c2960x .fp-mgmt, .fp-c9200 .fp-mgmt { display: flex; }
+.fp-c9200 .fp-uid { display: flex; }
+.fp-c4500x .fp-vents { display: flex; }
 .fp-c4500x .fp-mode { display: none; }
-.fp-mode {
-  width: 14px; height: 7px; border-radius: 2px;
-  background: linear-gradient(180deg, var(--hw-silver-300), var(--hw-silver-600));
-  box-shadow: inset 0 1px 0 var(--hw-silver-100), 0 1px 0 var(--hw-vent-hole);
+.fp-mode .fp-glyph {
+  width: 13px; height: 5px; border-radius: 3px;
+  background: linear-gradient(180deg, var(--hw-silver-100), var(--hw-silver-400) 55%, var(--hw-silver-600));
+  box-shadow: 0 0 0 1px var(--hw-vent-hole), inset 0 1px 0 var(--hw-silver-100);
 }
-.fp-usb {
-  position: relative; width: 11px; height: 6px; border-radius: 1px;
+.fp-usb .fp-glyph {
+  width: 10px; height: 6px; border-radius: 1px;
   background: var(--hw-port-dark);
-  box-shadow: inset 0 0 0 1px var(--hw-silver-500);
+  box-shadow: inset 0 0 0 1px var(--hw-silver-500), 0 0 0 0.5px var(--hw-vent-hole);
 }
-.fp-usb::after {
+.fp-usb .fp-glyph::after {
   content: ""; position: absolute; left: 2px; right: 2px; top: 2px;
-  height: 2px; background: var(--hw-usb-blue);
+  height: 2px; border-radius: .5px;
+  background: linear-gradient(90deg, var(--hw-usb-blue), var(--hw-usb-blue-hi));
 }
-.fp-console, .fp-mgmt {
-  width: 13px; height: 10px; border-radius: 2px;
+.fp-console .fp-glyph {
+  width: 9px; height: 8px; border-radius: 1.5px;
   background: var(--hw-port-dark);
-  box-shadow: inset 0 0 0 1px var(--hw-silver-500);
+  box-shadow: inset 0 0 0 1px var(--hw-silver-500), 0 0 0 0.5px var(--hw-vent-hole);
 }
-.fp-mgmt { width: 12px; height: 9px; box-shadow: inset 0 0 0 1px var(--hw-led-amber); }
-.fp-uid {
-  width: 10px; height: 10px; border-radius: 50%;
-  background: var(--hw-beacon-blue);
-  box-shadow: 0 0 0 2px var(--hw-silver-500), inset 0 0 0 1px var(--hw-silver-100);
+.fp-console .fp-glyph::after {
+  content: ""; position: absolute; left: 2px; right: 2px; bottom: 1.5px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--hw-silver-500) 0 1px, transparent 1px 2px);
 }
-.fp-vents {
-  width: 100%; height: 54px; border-radius: 2px;
+.fp-mgmt .fp-glyph {
+  width: 11px; height: 8px; border-radius: 1.5px;
+  background: var(--hw-port-dark);
+  box-shadow: inset 0 0 0 1px var(--hw-led-amber), 0 0 0 0.5px var(--hw-vent-hole);
+}
+.fp-mgmt .fp-glyph::after {
+  content: ""; position: absolute; left: 2.5px; right: 2.5px; top: 3px; height: 1px;
+  background: var(--hw-silver-500);
+}
+.fp-uid .fp-glyph {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--hw-beacon-blue-hi) 0, var(--hw-beacon-blue) 48%, var(--hw-beacon-blue-deep) 100%);
+  box-shadow: 0 0 0 1.5px var(--hw-silver-500), 0 0 4px 1px var(--hw-beacon-halo), inset 0 0 0 0.5px var(--hw-silver-100);
+}
+.fp-c4500x .fp-service { gap: 4px; }
+.fp-c4500x .fp-vents { flex: 1 1 auto; justify-content: center; }
+.fp-vents .fp-glyph {
+  flex: 1 1 auto;
+  width: 26px; min-height: 48px; max-height: 100px;
+  border-radius: 2px;
   background-color: var(--hw-silver-400);
   background-image: radial-gradient(circle, var(--hw-vent-hole) 1.1px, transparent 1.35px);
   background-size: 5px 5px;
-  box-shadow: inset 0 0 0 1px var(--hw-silver-600);
+  box-shadow: inset 0 0 0 1px var(--hw-silver-600), inset 0 1px 0 var(--hw-silver-200);
 }
 
 .fp-field {
   order: 2; flex: 1 1 auto; min-width: 0;
-  display: flex; align-items: center; justify-content: center; gap: 7px;
+  display: flex; align-items: stretch; justify-content: center; gap: 7px;
 }
 .fp-field:empty { display: none; }
 .fp-block.port-grid {
@@ -580,23 +636,24 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   background: var(--fp-block-bg);
   box-shadow:
     inset 0 0 0 1px var(--fp-block-edge),
-    inset 0 1px 0 var(--fp-block-hi);
+    inset 0 2px 6px -2px var(--fp-block-shade),
+    inset 0 -2px 6px -3px var(--fp-block-shade);
 }
 
 .fp-uplink-bay, .fp-module-bay {
   order: 3; flex: 0 0 auto;
-  display: flex; flex-direction: column; justify-content: center; gap: 4px;
-  padding: 5px 6px 6px;
+  display: flex; flex-direction: column; justify-content: center; gap: 5px;
+  padding: 6px 7px;
   border-radius: 2px;
   background: var(--fp-bay-bg);
   box-shadow:
     inset 0 0 0 1px var(--fp-bay-edge),
-    inset 0 1px 0 var(--fp-block-hi);
+    inset 0 2px 6px -2px var(--fp-bay-shade);
 }
 .fp-bay-caption {
   display: block; color: var(--fp-bay-ink);
-  font-size: 8px; line-height: 1; font-weight: 700;
-  letter-spacing: .07em; text-align: center; text-transform: uppercase;
+  font-size: 7.5px; line-height: 1; font-weight: 700;
+  letter-spacing: .08em; text-align: center; text-transform: uppercase;
   white-space: nowrap;
 }
 .port-stack { display: grid; gap: 6px; justify-content: center; }
@@ -607,20 +664,32 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .fp-stack-grid { grid-template-columns: repeat(3, minmax(0, 42px)); max-height: 250px; overflow-y: auto; scrollbar-width: thin; }
 .fp-module-bay { flex-basis: 150px; min-width: 150px; }
 .fp-module-cover {
-  position: relative; display: block; height: 58px; border-radius: 2px;
-  background: linear-gradient(180deg, var(--hw-silver-300), var(--hw-silver-500));
+  position: relative; display: block; flex: 1 1 auto; min-height: 72px;
+  border-radius: 2px;
+  background:
+    radial-gradient(circle at 35% 35%, var(--hw-silver-100) 0 1.4px, var(--hw-silver-600) 1.9px 3px, transparent 3.3px) 6px 6px / 8px 8px no-repeat,
+    radial-gradient(circle at 35% 35%, var(--hw-silver-100) 0 1.4px, var(--hw-silver-600) 1.9px 3px, transparent 3.3px) calc(100% - 6px) 6px / 8px 8px no-repeat,
+    radial-gradient(circle at 35% 35%, var(--hw-silver-100) 0 1.4px, var(--hw-silver-600) 1.9px 3px, transparent 3.3px) 6px calc(100% - 6px) / 8px 8px no-repeat,
+    radial-gradient(circle at 35% 35%, var(--hw-silver-100) 0 1.4px, var(--hw-silver-600) 1.9px 3px, transparent 3.3px) calc(100% - 6px) calc(100% - 6px) / 8px 8px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 3px, var(--hw-silver-700) 3px 4px) center 52% / calc(100% - 42px) 36% no-repeat,
+    linear-gradient(180deg, var(--hw-silver-300), var(--hw-silver-400) 58%, var(--hw-silver-500));
   box-shadow:
     inset 0 1px 0 var(--hw-silver-100),
-    inset 0 -1px 0 var(--hw-silver-600);
+    inset 0 -1px 0 var(--hw-silver-600),
+    inset 0 0 0 1px var(--hw-silver-500);
 }
-.fp-module-cover::before,
+.fp-module-cover::before {
+  content: ""; position: absolute; left: 50%; top: 12px; width: 36px; height: 7px;
+  margin-left: -18px; border-radius: 3px;
+  background: linear-gradient(180deg, var(--hw-silver-500), var(--hw-silver-300) 50%, var(--hw-silver-500));
+  box-shadow: 0 0 0 1px var(--hw-silver-700), inset 0 1px 0 var(--hw-silver-100), 0 1px 2px var(--hw-port-shade);
+}
 .fp-module-cover::after {
-  content: ""; position: absolute; top: 50%; width: 7px; height: 7px;
-  margin-top: -3.5px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, var(--hw-silver-100), var(--hw-silver-600) 70%);
+  content: ""; position: absolute; left: 50%; bottom: 14px; width: 46%; height: 9px;
+  margin-left: -23%; border-radius: 1px;
+  background: var(--hw-silver-500);
+  box-shadow: inset 0 1px 1px var(--hw-silver-600), 0 1px 0 var(--hw-silver-200);
 }
-.fp-module-cover::before { left: 7px; }
-.fp-module-cover::after { right: 7px; }
 
 /* Hardware family finishes. */
 .fp-c2960x {
@@ -632,8 +701,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-bot: var(--hw-charcoal-950);
   --fp-face-edge: var(--hw-charcoal-500);
   --fp-block-bg: var(--hw-port-dark);
-  --fp-block-edge: var(--hw-trim-yellow-dim);
-  --fp-block-hi: var(--hw-charcoal-600);
+  --fp-block-edge: var(--hw-trim-yellow-hairline);
   --fp-bay-bg: var(--hw-charcoal-950);
   --fp-bay-edge: var(--hw-charcoal-500);
 }
@@ -646,8 +714,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-bot: var(--hw-slate-900);
   --fp-face-edge: var(--hw-slate-500);
   --fp-block-bg: var(--hw-port-dark-slate);
-  --fp-block-edge: var(--hw-trim-green-dim);
-  --fp-block-hi: var(--hw-slate-600);
+  --fp-block-edge: var(--hw-trim-green-hairline);
   --fp-bay-bg: var(--hw-charcoal-950);
   --fp-bay-edge: var(--hw-slate-500);
 }
@@ -660,8 +727,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-bot: var(--hw-charcoal-900);
   --fp-face-edge: var(--hw-charcoal-400);
   --fp-block-bg: var(--hw-port-dark);
-  --fp-block-edge: var(--hw-trim-yellow-dim);
-  --fp-block-hi: var(--hw-charcoal-500);
+  --fp-block-edge: var(--hw-trim-yellow-hairline);
   --fp-bay-bg: linear-gradient(180deg, var(--hw-silver-400), var(--hw-silver-600));
   --fp-bay-edge: var(--hw-silver-700);
   --fp-bay-ink: var(--hw-ink-dark);
@@ -682,7 +748,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-shadow: var(--hw-silver-600);
   --fp-block-bg: var(--hw-port-cream);
   --fp-block-edge: var(--hw-port-cream-edge);
-  --fp-block-hi: var(--hw-silver-100);
   --fp-block-ink: var(--hw-ink-dark);
   --fp-bay-bg: var(--hw-charcoal-950);
   --fp-bay-edge: var(--hw-charcoal-500);
@@ -700,8 +765,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-edge: var(--hw-silver-100);
   --fp-face-shadow: var(--hw-silver-600);
   --fp-block-bg: var(--hw-port-dark);
-  --fp-block-edge: var(--hw-trim-green);
-  --fp-block-hi: var(--hw-charcoal-500);
+  --fp-block-edge: var(--hw-trim-green-hairline);
   --fp-block-ink: var(--hw-ink-light);
   --fp-bay-bg: var(--hw-charcoal-950);
   --fp-bay-edge: var(--hw-charcoal-500);
@@ -720,24 +784,34 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-shadow: var(--hw-silver-600);
   --fp-block-bg: var(--hw-port-dark);
   --fp-block-edge: var(--hw-charcoal-500);
-  --fp-block-hi: var(--hw-charcoal-600);
   --fp-block-ink: var(--hw-ink-light);
   --fp-bay-bg: var(--hw-slate-800);
   --fp-bay-edge: var(--hw-slate-500);
   --fp-bay-ink: var(--hw-ink-light);
 }
 .fp-c4500x .fp-brandplate {
-  flex: 0 0 66px; min-width: 66px;
-  padding-left: 5px;
-  border-left: 3px solid var(--hw-airflow-blue);
+  position: relative;
+  flex: 0 0 72px; min-width: 72px;
+  padding-left: 9px;
 }
+.fp-c4500x .fp-brandplate::before {
+  content: ""; position: absolute; left: 0; top: 1px; bottom: 1px; width: 4px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, var(--hw-beacon-blue-hi), var(--hw-airflow-blue) 38%, var(--hw-beacon-blue-deep));
+  box-shadow: inset 0 1px 0 var(--hw-panel-sheen), 0 0 0 0.5px var(--hw-slate-800);
+}
+.fp-c4500x .fp-brand-row { gap: 4px; }
+.fp-c4500x .fp-logo { width: 21px; height: 10px; }
+.fp-c4500x .fp-brand { font-size: 8px; letter-spacing: .12em; }
+.fp-c4500x .fp-sysleds { gap: 3px; }
+.fp-c4500x .fp-sysled { gap: 1.5px; font-size: 5px; }
 .fp-c4500x .fp-face { gap: 6px; padding: 8px 8px 9px; }
 .fp-c4500x .fp-service { flex-basis: 40px; min-width: 40px; }
 .fp-c4500x .fp-uplink-bay, .fp-c4500x .fp-module-bay {
-  flex-basis: 108px; min-width: 108px;
+  flex-basis: 112px; min-width: 112px;
 }
 .faceplate-chassis.fp-c4500x {
-  min-width: calc(140px + var(--fp-columns, 16) * 34px + 108px);
+  min-width: calc(150px + var(--fp-columns, 16) * 34px + 112px);
 }
 .fp-c9200 {
   --fp-frame-top: var(--hw-charcoal-500);
@@ -752,7 +826,6 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   --fp-face-shadow: var(--hw-silver-600);
   --fp-block-bg: var(--hw-port-dark);
   --fp-block-edge: var(--hw-charcoal-500);
-  --fp-block-hi: var(--hw-charcoal-600);
   --fp-block-ink: var(--hw-ink-light);
   --fp-bay-bg: var(--hw-charcoal-950);
   --fp-bay-edge: var(--hw-charcoal-500);
@@ -792,6 +865,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   white-space: nowrap;
   overflow: hidden;
 }
+.port-admin-down .port-label { opacity: .68; }
 .port-led {
   flex: 0 0 auto;
   width: 4px; height: 4px; border-radius: 50%;
@@ -819,6 +893,7 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   position: relative; display: block;
   width: 100%;
   aspect-ratio: 48 / 34;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 .jack-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .jack-shell {
@@ -826,20 +901,25 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
   stroke: var(--jack-edge);
   stroke-width: 2;
   stroke-linejoin: round;
+  transition: stroke-width var(--duration-fast) var(--ease-standard);
 }
 .jack-cavity { fill: var(--jack-cavity); stroke: none; }
 .jack-pins { fill: none; stroke: var(--jack-pin); stroke-width: 1.5; stroke-linecap: round; }
-.jack-lc { fill: var(--jack-cavity); stroke: var(--jack-pin); stroke-width: 1.3; }
-.jack-bail { fill: none; stroke: var(--jack-pin); stroke-width: 2.2; stroke-linecap: round; }
+.jack-lc { fill: var(--jack-lc-fill); stroke: var(--jack-metal); stroke-width: 1.15; }
+.jack-cage-seam { fill: none; stroke: var(--jack-metal); stroke-width: 1.1; stroke-linecap: round; opacity: .65; }
+.jack-bail { fill: none; stroke: var(--jack-pin); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.jack-hatch-bg { fill: var(--jack-fill-admin); }
+.jack-hatch-line { stroke: var(--jack-hatch-admin); stroke-width: 1.2; }
 .port-sfp .jack-shell { fill: var(--jack-fill-sfp); stroke: var(--jack-edge-sfp); }
 /* Link state wins over the SFP cage tint: a down jack is red and an admin-down
-   jack is black, while live SFP ports follow their link speed below. */
+   jack is a hatched slate outline, while live SFP ports follow speed below. */
 .port-up .jack-shell { stroke: var(--jack-edge-up); fill: var(--jack-fill-up); }
 .port-down .jack-shell { stroke: var(--jack-edge-down); fill: var(--jack-fill-down); }
-.port-admin-down .jack-shell { fill: var(--jack-fill-admin); stroke: var(--jack-edge-admin); }
+.port-admin-down .jack-shell { fill: url(#jack-admin-hatch); stroke: var(--jack-edge-admin); }
 .port-admin-down .jack-pins,
 .port-admin-down .jack-lc,
-.port-admin-down .jack-bail { stroke: var(--jack-edge); opacity: .45; }
+.port-admin-down .jack-bail,
+.port-admin-down .jack-cage-seam { opacity: .45; }
 /* Link speed wins on a live port: 1G green, 100M amber, 10M red. */
 .speed-1g .jack-shell { fill: var(--jack-fill-1g); stroke: var(--jack-edge-1g); }
 .speed-100m .jack-shell { fill: var(--jack-fill-100m); stroke: var(--jack-edge-100m); }
@@ -848,51 +928,50 @@ tr.alert-main.open .chevron { transform: rotate(90deg); color: var(--accent); }
 .speed-100m { --led-color: var(--jack-edge-100m); }
 .speed-10m { --led-color: var(--jack-edge-10m); }
 .port-tile:hover .jack-shell { stroke-width: 3; }
+.port-tile:hover .port-jack,
+.port-tile:focus-visible .port-jack { transform: translateY(-1px); }
 .port-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .faceplate-legend {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-  gap: 6px 18px; margin-top: 6px;
+  gap: 8px 18px; margin-top: 4px; padding-top: 12px;
+  border-top: 1px solid var(--faceplate-stage-edge);
   color: var(--text-muted); font-size: var(--text-xs);
 }
 .legend-item { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.legend-swatch {
+  position: relative; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 19px;
+}
 .legend-jack {
-  position: relative; width: 18px; height: 13px;
-  border: 2px solid var(--jack-edge); border-radius: 2px;
+  padding: 1px; border-radius: 3px;
   background: var(--hw-port-dark);
+  box-shadow: inset 0 0 0 1px var(--hw-charcoal-600);
 }
-.legend-jack::after {
-  content: ""; position: absolute; inset: 2px;
-  border-radius: 1px; background: var(--jack-body);
-}
-.legend-jack.is-up { border-color: var(--jack-edge-up); }
-.legend-jack.is-up::after { background: var(--jack-fill-up); }
-.legend-jack.is-down { border-color: var(--jack-edge-down); }
-.legend-jack.is-down::after { background: var(--jack-fill-down); }
-.legend-jack.is-admin-down { border-color: var(--jack-edge-admin); }
-.legend-jack.is-admin-down::after { background: var(--jack-fill-admin); }
-.legend-jack.is-sfp {
-  width: 24px; border-radius: 3px;
-  border-color: var(--jack-edge-sfp);
-  background: var(--jack-fill-sfp);
-}
-.legend-jack.is-sfp::after {
-  inset: 2px 4px auto; height: 3px;
-  border-radius: 1px; background: var(--jack-cavity);
-}
-.legend-jack.is-sfp::before {
-  content: ""; position: absolute;
-  left: 8px; right: 8px; bottom: 1px; height: 2px;
-  border-radius: 1px; background: var(--jack-pin);
-}
+.legend-jack svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.legend-jack .lg-shell { fill: var(--jack-body); stroke: var(--jack-edge); stroke-width: 2.2; stroke-linejoin: round; }
+.legend-jack .lg-cavity { fill: var(--jack-cavity); stroke: none; }
+.legend-jack .lg-pins { fill: none; stroke: var(--jack-pin); stroke-width: 1.7; stroke-linecap: round; }
+.legend-jack .lg-lc { fill: var(--jack-lc-fill); stroke: var(--jack-metal); stroke-width: 1.4; }
+.legend-jack .lg-seam { fill: none; stroke: var(--jack-metal); stroke-width: 1.3; stroke-linecap: round; opacity: .7; }
+.legend-jack .lg-bail { fill: none; stroke: var(--jack-pin); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.legend-jack.is-up .lg-shell { fill: var(--jack-fill-up); stroke: var(--jack-edge-up); }
+.legend-jack.is-down .lg-shell { fill: var(--jack-fill-down); stroke: var(--jack-edge-down); }
+.legend-jack.is-admin-down .lg-shell { fill: url(#jack-admin-hatch); stroke: var(--jack-edge-admin); }
+.legend-jack.is-admin-down .lg-pins,
+.legend-jack.is-admin-down .lg-bail { opacity: .45; }
+.legend-jack.is-sfp .lg-shell { fill: var(--jack-fill-sfp); stroke: var(--jack-edge-sfp); }
 .legend-dot {
-  width: 11px; height: 11px; border-radius: 3px;
-  border: 2px solid var(--jack-edge);
-  background: var(--jack-body);
+  position: relative; display: block; width: 12px; height: 12px; border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 30%, var(--hw-silver-100) 0 1.2px, transparent 1.7px),
+    var(--legend-dot, var(--jack-body));
+  box-shadow: 0 0 0 1px var(--hw-vent-hole), 0 0 5px var(--legend-halo, transparent);
 }
-.legend-dot.is-1g { border-color: var(--jack-edge-1g); background: var(--jack-fill-1g); }
-.legend-dot.is-100m { border-color: var(--jack-edge-100m); background: var(--jack-fill-100m); }
-.legend-dot.is-10m { border-color: var(--jack-edge-10m); background: var(--jack-fill-10m); }
+.legend-dot.is-1g { --legend-dot: var(--jack-edge-1g); --legend-halo: var(--jack-halo-1g); }
+.legend-dot.is-100m { --legend-dot: var(--jack-edge-100m); --legend-halo: var(--jack-halo-100m); }
+.legend-dot.is-10m { --legend-dot: var(--jack-edge-10m); --legend-halo: var(--jack-halo-10m); }
 
 /* Floating port card: follows pointer *and* keyboard focus. */
 .port-popover {
@@ -1077,7 +1156,8 @@ tr[id^="iface-"]:target { background: var(--tint-info-bg); }
   .access-body { padding: 12px 12px 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .port-tile, .access-caret { transition: none; }
+  .port-tile, .port-jack, .jack-shell, .access-caret { transition: none; }
+  .port-tile:hover .port-jack, .port-tile:focus-visible .port-jack { transform: none; }
   .port-tile.port-up .port-led { animation: none; }
 }
 

@@ -284,6 +284,11 @@
   --device-fill-ink: var(--apple-ink-deep);
   --brand-gradient: linear-gradient(135deg, var(--apple-purple-dark), var(--apple-blue-bright));
 
+  /* Faceplate stage backdrop: theme-aware shelf behind fixed hardware finishes. */
+  --faceplate-stage-bg: #0d1013;
+  --faceplate-stage-glow: rgba(110, 132, 148, 0.16);
+  --faceplate-stage-edge: #1f252a;
+
   /* ======================================================================
      4. COMPONENT TOKENS
      ====================================================================== */
@@ -344,32 +349,43 @@
   --hw-port-cream-edge: #c6c2a8;
   --hw-trim-yellow: #d7cf45;
   --hw-trim-yellow-dim: #8e8a30;
+  --hw-trim-yellow-hairline: #615e23;
   --hw-trim-green: #b7c23f;
   --hw-trim-green-dim: #7c852c;
+  --hw-trim-green-hairline: #515a21;
   --hw-ink-light: #f1f3f3;
   --hw-ink-dim: #a9b1b5;
   --hw-ink-dark: #15181a;
-  --hw-ink-dark-dim: #4a5155;
+  --hw-ink-dark-dim: #394045;
   --hw-led-green: #3cc45a;
   --hw-led-amber: #e2a72c;
   --hw-led-off: #394147;
   --hw-beacon-blue: #2f83dc;
+  --hw-beacon-blue-hi: #8ec1ff;
+  --hw-beacon-blue-deep: #1f5fae;
+  --hw-beacon-halo: rgba(47, 131, 220, 0.55);
   --hw-usb-blue: #2f5fa5;
+  --hw-usb-blue-hi: #7db1ee;
   --hw-airflow-blue: #2f6fb5;
   --hw-screw: #9aa2a7;
   --hw-vent-hole: #0b0d0e;
+  --hw-panel-sheen: rgba(255, 255, 255, 0.07);
+  --hw-port-shade: rgba(0, 0, 0, 0.55);
   --jack-body: #3a3f40;
   --jack-body-deep: #2e3334;
   --jack-cavity: #141515;
+  --jack-lc-fill: #1b1f21;
   --jack-pin: #c9a24a;
+  --jack-metal: #97a1a6;
   --jack-edge: #616868;
   --jack-edge-up: #278a3b;
   --jack-edge-down: #d64545;
-  --jack-edge-admin: #101212;
+  --jack-edge-admin: #75838f;
   --jack-edge-sfp: #8e62c9;
   --jack-fill-up: rgba(39, 138, 59, 0.4);
   --jack-fill-down: rgba(214, 69, 69, 0.4);
-  --jack-fill-admin: rgba(16, 18, 18, 0.8);
+  --jack-fill-admin: rgba(117, 131, 143, 0.24);
+  --jack-hatch-admin: #6e7c88;
   --jack-fill-sfp: rgba(142, 98, 201, 0.4);
   --jack-edge-1g: #278a3b;
   --jack-fill-1g: rgba(39, 138, 59, 0.4);
@@ -377,6 +393,9 @@
   --jack-fill-100m: rgba(217, 165, 33, 0.4);
   --jack-edge-10m: #d64545;
   --jack-fill-10m: rgba(214, 69, 69, 0.4);
+  --jack-halo-1g: rgba(39, 138, 59, 0.65);
+  --jack-halo-100m: rgba(217, 165, 33, 0.65);
+  --jack-halo-10m: rgba(214, 69, 69, 0.65);
 
   /* ======================================================================
      5. COMPATIBILITY ALIASES
@@ -534,6 +553,10 @@ html[data-theme="light"] {
   --device-switch: #0071a4;
   --device-fill-ink: var(--apple-white);
   --brand-gradient: linear-gradient(135deg, var(--apple-purple), var(--apple-blue));
+
+  --faceplate-stage-bg: #eef0f3;
+  --faceplate-stage-glow: rgba(255, 255, 255, 0.92);
+  --faceplate-stage-edge: #d8dbdf;
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
