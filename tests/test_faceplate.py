@@ -28,15 +28,17 @@ def test_stack_members_get_their_own_faceplate_bank():
     first, second = banks
     assert first["label"] == "Member 1"
     assert len(first["access"]) == 24
-    assert len(first["side"]) == 6
+    # C3KX-NM-10G exposes 6 logical ports on 4 physical cages; shared cages
+    # collapse to the active member.
+    assert len(first["side"]) == 4
     assert [t["label"] for t in first["side"]] == [
-        "Gi 1", "Gi 2", "Gi 3", "Gi 4", "Te 1", "Te 2",
+        "G1", "G2/TE1", "G3", "G4/TE2",
     ]
     assert second["label"] == "Member 2"
     assert len(second["access"]) == 24
-    assert len(second["side"]) == 6
+    assert len(second["side"]) == 4
     assert [t["label"] for t in second["side"]] == [
-        "Gi 1", "Gi 2", "Gi 3", "Gi 4", "Te 1", "Te 2",
+        "G1", "G2/TE1", "G3", "G4/TE2",
     ]
     # Fa0 is a rear-panel service port, so no front-panel MGMT jack.
     # Port-channel interfaces never get a physical jack.
@@ -57,7 +59,7 @@ def test_stack_banks_keep_the_same_height_inputs():
 
     banks = _build_faceplate(interfaces)
 
-    assert [(len(b["access"]), len(b["side"])) for b in banks] == [(24, 6), (24, 6)]
+    assert [(len(b["access"]), len(b["side"])) for b in banks] == [(24, 4), (24, 4)]
 
 
 def test_single_switch_keeps_sfp_ports_on_the_side():
@@ -118,14 +120,19 @@ def test_four_sfp_model_puts_ports_25_to_28_on_the_side():
     assert all(t["cage"] for t in bank["side"])
 
 
-def test_fiber_only_model_has_no_copper_plate():
+def test_fiber_only_model_renders_cages_on_the_main_plate():
     interfaces = [_iface(f"Te1/{n}") for n in range(1, 33)]
 
     bank = _build_faceplate(interfaces, model="C4500X-32")[0]
 
-    assert bank["access"] == []
-    assert len(bank["side"]) == 32
-    assert all(t["cage"] for t in bank["side"])
+    assert bank["side"] == []
+    assert len(bank["access"]) == 32
+    assert [t["label"] for t in bank["access"]] == [str(n) for n in range(1, 33)]
+    assert all(t["cage"] for t in bank["access"])
+    assert len(bank["blocks"]) == 2
+    assert [block["columns"] for block in bank["blocks"]] == [8, 8]
+    assert bank["profile"]["family"] == "c4500x"
+    assert bank["profile"]["module_bay"] is True
 
 
 def test_stacked_model_keeps_copper_and_module_groups():
@@ -140,10 +147,95 @@ def test_stacked_model_keeps_copper_and_module_groups():
 
     banks = _build_faceplate(interfaces, model="C3750X-24")
 
-    assert [(len(b["access"]), len(b["side"])) for b in banks] == [(24, 6), (24, 6)]
+    assert [(len(b["access"]), len(b["side"])) for b in banks] == [(24, 4), (24, 4)]
     assert [t["label"] for t in banks[0]["side"]] == [
-        "Gi 1", "Gi 2", "Gi 3", "Gi 4", "Te 1", "Te 2",
+        "G1", "G2/TE1", "G3", "G4/TE2",
     ]
+    assert banks[0]["profile"]["family"] == "c3750x"
+    assert banks[0]["profile"]["side_layout"] == "bay2x2"
+
+
+def test_2960_24tt_copper_uplinks_stay_rj45():
+    """C2960-24TT-L has 24 Fa copper jacks plus two copper Gi uplinks."""
+    interfaces = [_iface(f"Fa0/{n}") for n in range(1, 25)]
+    interfaces += [_iface("Gi0/1", mode="trunk", speed="1000"),
+                   _iface("Gi0/2", oper="down")]
+
+    bank = _build_faceplate(interfaces, model="C2960-24TT-L")[0]
+
+    assert bank["profile"]["family"] == "c2960"
+    assert len(bank["access"]) == 24
+    assert all(not t["cage"] for t in bank["access"])
+    assert [t["label"] for t in bank["side"]] == ["Gi 1", "Gi 2"]
+    assert all(not t["cage"] for t in bank["side"])
+    assert bank["profile"]["side_caption"] == "RJ45 UPLINK"
+
+
+def test_2960_24tc_uplinks_are_sfp_cages():
+    """C2960-24TC-L keeps the same 24 Fa jacks but with two SFP uplinks."""
+    interfaces = [_iface(f"Fa0/{n}") for n in range(1, 25)]
+    interfaces += [_iface("Gi0/1", mode="trunk", speed="1000"),
+                   _iface("Gi0/2", speed="1000")]
+
+    bank = _build_faceplate(interfaces, model="C2960-24TC-L")[0]
+
+    assert len(bank["access"]) == 24
+    assert [t["label"] for t in bank["side"]] == ["Gi 1", "Gi 2"]
+    assert all(t["cage"] for t in bank["side"])
+    assert bank["profile"]["side_caption"] == "SFP"
+
+
+def test_model_families_pick_their_hardware_profile():
+    models = {
+        "C2960S-24TD-L": "c2960s",
+        "C2960X-24TD-L": "c2960x",
+        "C2960-24TC-L": "c2960",
+        "C3750X-24": "c3750x",
+        "C3750G-24PS": "c3750",
+        "C4500X-32": "c4500x",
+        "C9200L-24T-4X": "c9200",
+        "1841": "generic",
+        "": "generic",
+    }
+    for model, family in models.items():
+        interfaces = [_iface("Gi1/0/1")]
+        bank = _build_faceplate(interfaces, model=model)[0]
+        assert bank["profile"]["family"] == family, model
+
+
+def test_24_port_plate_splits_into_two_blocks_of_twelve():
+    interfaces = [_iface(f"Gi1/0/{n}") for n in range(1, 27)]
+
+    bank = _build_faceplate(interfaces, model="C2960S-24TD-L")[0]
+
+    assert len(bank["blocks"]) == 2
+    assert [block["columns"] for block in bank["blocks"]] == [6, 6]
+    assert [len(block["tiles"]) for block in bank["blocks"]] == [12, 12]
+    assert bank["profile"]["column_total"] == 12
+
+
+def test_48_port_plate_splits_into_four_blocks_of_twelve():
+    interfaces = [_iface(f"Gi1/0/{n}") for n in range(1, 51)]
+
+    bank = _build_faceplate(interfaces, model="C9200L-48T-4X")[0]
+
+    assert [len(block["tiles"]) for block in bank["blocks"]] == [12, 12, 12, 12]
+    assert all(block["columns"] == 6 for block in bank["blocks"])
+    assert bank["profile"]["family"] == "c9200"
+
+
+def test_shared_module_bay_prefers_the_live_member():
+    """Te1/1/2 up wins over its shared Gi1/1/4 when choosing slot 4."""
+    interfaces = [_iface(f"Gi1/0/{n}") for n in range(1, 25)]
+    interfaces += [_iface(f"Gi1/1/{n}") for n in range(1, 5)]
+    interfaces += [_iface("Te1/1/1", admin="down", oper="down"),
+                   _iface("Te1/1/2", mode="trunk", speed="10000")]
+
+    bank = _build_faceplate(interfaces, model="C3750X-24")[0]
+
+    by_label = {t["label"]: t for t in bank["side"]}
+    assert by_label["G2/TE1"]["port"].name == "Gi1/1/2"
+    assert by_label["G4/TE2"]["port"].name == "Te1/1/2"
 
 
 def test_management_only_bank_uses_wide_uplinks_not_access():

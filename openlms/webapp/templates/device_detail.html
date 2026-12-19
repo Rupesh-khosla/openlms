@@ -62,8 +62,10 @@
      data-neighbor-ip="{{ n.neighbor_ip if n else '' }}"
      data-neighbor-platform="{{ n.neighbor_platform if n else '' }}"
      data-href="{{ base_url }}?tab=interfaces#iface-{{ i.name|replace('/', '-') }}">
-    <span class="port-label">{{ port_label }}</span>
-    <span class="port-led" aria-hidden="true"></span>
+    <span class="port-head">
+      <span class="port-label">{{ port_label }}</span>
+      <span class="port-led" aria-hidden="true"></span>
+    </span>
     <span class="port-jack">
       {% if cage %}
       <svg class="jack-svg" viewBox="0 0 48 34" aria-hidden="true" focusable="false">
@@ -325,26 +327,47 @@
       {% if faceplate_banks %}
       <div class="faceplate-scroll">
         {% for bank in faceplate_banks %}
-        <div class="faceplate-chassis" style="--port-columns: {{ (bank.access|length + 1) // 2 or 12 }}">
-          <div class="faceplate-inner">
-            {% if bank.access %}
-            <div class="faceplate-main">
-              <div class="faceplate-caption"><span>{{ bank.label }}</span><span class="muted">{{ bank.access|length }} ports</span></div>
-              <div class="port-grid">
-                {% for tile in bank.access %}{{ port_tile(tile.port, neighbor_map, label=tile.label, speed=tile.speed) }}{% endfor %}
+        {% set fp = bank.profile %}
+        <div class="fp-unit">
+          {% if bank.label.startswith('Member') %}
+          <div class="fp-stack-label"><span>{{ bank.label }}</span><span class="fp-stack-model">{{ fp.model }}</span></div>
+          {% endif %}
+          <div class="faceplate-chassis fp-{{ fp.family }}" style="--fp-columns: {{ fp.column_total }}" data-model="{{ fp.model }}">
+            <div class="fp-face">
+              <div class="fp-brandplate" aria-hidden="true">
+                <span class="fp-brand">CISCO</span>
+                <span class="fp-model">{{ fp.model }}</span>
+                <span class="fp-sysleds"><i></i><i></i><i></i></span>
               </div>
-            </div>
-            {% endif %}
-            {% if bank.side %}
-            {% set wide = (not bank.access) or bank.side|length > 8 %}
-            {% set dense = bank.side|length > 4 and bank.side|length <= 8 %}
-            <div class="faceplate-side{% if wide %} faceplate-side-wide{% elif dense %} faceplate-side-dense{% endif %}">
-              <div class="faceplate-caption"><span>Uplinks</span><span class="muted">{{ bank.side|length }}</span></div>
-              <div class="port-stack{% if wide %} port-stack-wide{% elif dense %} port-stack-dense{% endif %}">
-                {% for tile in bank.side %}{{ port_tile(tile.port, neighbor_map, cage=tile.cage, label=tile.label, speed=tile.speed) }}{% endfor %}
+              <div class="fp-service" aria-hidden="true">
+                <span class="fp-uid"></span>
+                <span class="fp-mode"></span>
+                <span class="fp-usb"></span>
+                <span class="fp-console"></span>
+                <span class="fp-mgmt"></span>
+                <span class="fp-vents"></span>
               </div>
+              <div class="fp-field">
+                {% for block in bank.blocks %}
+                <div class="port-grid fp-block" style="--port-columns: {{ block.columns }}">
+                  {% for tile in block.tiles %}{{ port_tile(tile.port, neighbor_map, cage=tile.cage, label=tile.label, speed=tile.speed) }}{% endfor %}
+                </div>
+                {% endfor %}
+              </div>
+              {% if bank.side %}
+              <div class="fp-uplink-bay fp-bay-{{ fp.side_layout }}">
+                <span class="fp-bay-caption" aria-hidden="true">{{ fp.side_caption }}</span>
+                <div class="port-stack fp-stack-{{ fp.side_layout }}">
+                  {% for tile in bank.side %}{{ port_tile(tile.port, neighbor_map, cage=tile.cage, label=tile.label, speed=tile.speed) }}{% endfor %}
+                </div>
+              </div>
+              {% elif fp.module_bay %}
+              <div class="fp-module-bay" aria-hidden="true">
+                <span class="fp-bay-caption">UPLINK MODULE</span>
+                <span class="fp-module-cover"></span>
+              </div>
+              {% endif %}
             </div>
-            {% endif %}
           </div>
         </div>
         {% endfor %}

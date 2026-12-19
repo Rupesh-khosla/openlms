@@ -140,8 +140,132 @@ def _is_copper_port(name, copper_count):
     return number is None or number <= copper_count
 
 
-def _faceplate_bank(bank_ifaces, label, copper_count=None):
+# Front-panel hardware families. Each family carries a chassis finish and
+# fixed front-panel furniture (status cluster, module bay, port-block style)
+# so the rendered faceplate matches the real Cisco model instead of one
+# generic switch.
+_FACEPLATE_FAMILY_PATTERNS = (
+    ("c2960x", re.compile(r"(?:^|[^0-9])C?2960X", re.I)),
+    ("c2960s", re.compile(r"(?:^|[^0-9])C?2960S", re.I)),
+    ("c2960", re.compile(r"(?:^|[^0-9])C?2960(?!X|S)", re.I)),
+    ("c3750x", re.compile(r"(?:^|[^0-9])C?(?:3750X|3560X)", re.I)),
+    ("c3750", re.compile(r"(?:^|[^0-9])C?(?:3750|3560)(?!X)", re.I)),
+    ("c4500x", re.compile(r"(?:^|[^0-9])C?4500X?", re.I)),
+    ("c9200", re.compile(r"(?:^|[^0-9])C?(?:9200|9300)", re.I)),
+)
+
+
+def _faceplate_family(model) -> str:
+    text = (model or "").strip()
+    for family, pattern in _FACEPLATE_FAMILY_PATTERNS:
+        if pattern.search(text):
+            return family
+    return "generic"
+
+
+def _is_copper_uplink_model(model) -> bool:
+    """Catalyst 2960-24TT has two copper RJ45 Gigabit uplinks, not SFP."""
+    return bool(re.search(r"2960-\d{2}TT", (model or "").upper()))
+
+
+# C3KX-NM-10G physical cage slots. SNMP exposes six logical interfaces
+# (Gi1/1/1-4 + Te1/1/1-2) because slots 2 and 4 accept either 1G SFP or
+# 10G SFP+; a cage can only hold one module, so render four cages and show
+# the active logical member of each shared slot.
+_MODULE_BAY_SLOTS = (
+    ("G1", ("Gi", 1)),
+    ("G2/TE1", ("Gi", 2), ("Te", 1)),
+    ("G3", ("Gi", 3)),
+    ("G4/TE2", ("Gi", 4), ("Te", 2)),
+)
+
+
+def _merge_module_bay_cages(side_tiles):
+    """Collapse shared 1G/10G uplink interfaces into four physical cages."""
+    if len(side_tiles) < 4:
+        return None
+    parsed = {}
+    for tile in side_tiles:
+        if not tile.get("cage"):
+            return None
+        match = _PORT_NAME_RE.match(tile["port"].name or "")
+        if not match:
+            return None
+        prefix, _first, second, third = match.groups()
+        if third is None or second != "1":
+            return None
+        slot = int(third)
+        if prefix == "Gi" and slot in (1, 2, 3, 4):
+            parsed.setdefault(("Gi", slot), tile)
+        elif prefix == "Te" and slot in (1, 2):
+            parsed.setdefault(("Te", slot), tile)
+        else:
+            return None
+    gi_slots = {key[1] for key in parsed if key[0] == "Gi"}
+    te_slots = {key[1] for key in parsed if key[0] == "Te"}
+    if gi_slots != {1, 2, 3, 4} or not te_slots <= {1, 2}:
+        return None
+    if len(parsed) not in (4, 6):
+        return None
+
+    def rank(tile):
+        port = tile["port"]
+        is_up = getattr(port, "oper_status", "") == "up"
+        admin_down = getattr(port, "admin_status", "") == "down"
+        is_te = _port_prefix(port.name) == "Te"
+        return (0 if is_up else 1, 0 if not admin_down else 1,
+                0 if is_te else 1)
+
+    merged = []
+    for label, *members in _MODULE_BAY_SLOTS:
+        tiles = [parsed[m] for m in members if m in parsed]
+        if not tiles:
+            continue
+        chosen = dict(min(tiles, key=rank))
+        chosen["label"] = label
+        chosen["cage"] = True
+        merged.append(chosen)
+    return merged if len(merged) == 4 else None
+
+
+def _faceplate_blocks(tiles, family):
+    """Split the main port field into hardware-accurate blocks of columns."""
+    count = len(tiles)
+    if count == 0:
+        return []
+    if family == "c4500x" and count >= 16 and count % 16 == 0:
+        chunk_size = 16
+    elif count >= 12 and count % 12 == 0 and count % 24 != 0:
+        chunk_size = 12
+    elif count >= 24 and count % 12 == 0:
+        chunk_size = 12
+    else:
+        chunk_size = count
+    blocks = []
+    for start in range(0, count, chunk_size):
+        chunk = tiles[start:start + chunk_size]
+        blocks.append({
+            "tiles": chunk,
+            "columns": max(1, (len(chunk) + 1) // 2),
+        })
+    return blocks
+
+
+def _side_caption(tiles, merged):
+    if merged is not None:
+        return "UPLINK MODULE"
+    if tiles and not any(tile["cage"] for tile in tiles):
+        return "RJ45 UPLINK"
+    if any(_port_prefix(tile["port"].name) == "Te" for tile in tiles):
+        return "SFP+"
+    if any(tile["cage"] for tile in tiles):
+        return "SFP"
+    return "UPLINK"
+
+
+def _faceplate_bank(bank_ifaces, label, copper_count=None, model=None):
     """Split one physical bank into its copper plate and uplink stack."""
+    family = _faceplate_family(model)
     groups = {}
     for interface in bank_ifaces:
         key = _port_group(interface.name) or interface.name
@@ -193,28 +317,39 @@ def _faceplate_bank(bank_ifaces, label, copper_count=None):
     access_tiles = [
         {"port": i, "label": str(_port_number(i.name))
          if _port_number(i.name) is not None else i.name,
+         "cage": False,
          "speed": _speed_bucket(getattr(i, "speed", None))}
         for i in access
     ]
+    access_prefixes = {
+        _port_prefix(i.name) for i in access if not _is_mgmt_port(i)
+    }
     side_prefixes = {
         _port_prefix(i.name) for i in side if not _is_mgmt_port(i)
     }
     multi_prefix = len(side_prefixes) > 1
+    copper_uplinks = _is_copper_uplink_model(model)
     side_tiles = []
     for i in side:
         number = _port_number(i.name)
         if _is_mgmt_port(i):
             side_label = "MGMT"
         elif number is not None and (
-            multi_prefix or _port_prefix(i.name) not in _COPPER_PREFIXES
+            multi_prefix
+            or _port_prefix(i.name) not in _COPPER_PREFIXES
+            or (_port_prefix(i.name) not in access_prefixes and access_prefixes)
         ):
             side_label = f"{_port_prefix(i.name)} {number}"
         else:
             side_label = str(number) if number is not None else i.name
+        is_cage = not (
+            _port_prefix(i.name) in ("Fa", "Mg")
+            or (copper_uplinks and _port_prefix(i.name) == "Gi")
+        )
         side_tiles.append({
             "port": i,
             "label": side_label,
-            "cage": not i.name.startswith(("Fa", "Mg")),
+            "cage": is_cage,
             "speed": _speed_bucket(getattr(i, "speed", None)),
         })
     # Two module groups can share a prefix (Te1/0/1 and Te1/1/1); fall back to
@@ -223,12 +358,54 @@ def _faceplate_bank(bank_ifaces, label, copper_count=None):
     if len(labels) != len(set(labels)):
         for tile in side_tiles:
             tile["label"] = tile["port"].name
+
+    merged = _merge_module_bay_cages(side_tiles)
+    if merged is not None:
+        side_tiles = merged
+
+    # Fibre-only fixed switches (Catalyst 4500-X): all front jacks are cages.
+    if not access_tiles and side_tiles and all(t["cage"] for t in side_tiles):
+        for tile in side_tiles:
+            number = _port_number(tile["port"].name)
+            tile["label"] = str(number) if number is not None else tile["port"].name
+            tile["cage"] = True
+        access_tiles = side_tiles
+        access = [tile["port"] for tile in access_tiles]
+        side_tiles = []
+        side = []
+
+    side_layout = ""
+    if side_tiles:
+        if merged is not None:
+            side_layout = "bay2x2"
+        elif len(side_tiles) == 4 and family in ("c3750", "c3750x"):
+            side_layout = "bay2x2"
+        elif len(side_tiles) == 4:
+            side_layout = "row4"
+        elif len(side_tiles) == 2:
+            side_layout = "row2"
+        elif len(side_tiles) <= 1:
+            side_layout = "row"
+        else:
+            side_layout = "grid"
+
+    blocks = _faceplate_blocks(access_tiles, family)
+    profile = {
+        "family": family,
+        "model": (model or "").strip() or "Catalyst Switch",
+        "side_layout": side_layout,
+        "side_caption": _side_caption(side_tiles, merged),
+        "module_bay": family == "c4500x",
+        "column_total": sum(block["columns"] for block in blocks),
+    }
     return {
         "label": label,
         "access": access_tiles,
         "side": side_tiles,
         "access_ports": access,
         "side_ports": side,
+        "blocks": blocks,
+        "profile": profile,
     }
 
 
@@ -252,9 +429,10 @@ def _build_faceplate(interfaces, model=None):
                 or (index == 0 and _port_member(i.name) is None)
             ]
             banks.append(_faceplate_bank(
-                bank_ifaces, f"Member {member}", copper_count))
+                bank_ifaces, f"Member {member}", copper_count, model))
     elif physical:
-        banks.append(_faceplate_bank(physical, "Access", copper_count))
+        banks.append(_faceplate_bank(
+            physical, "Access", copper_count, model))
     return [bank for bank in banks if bank["access"] or bank["side"]]
 
 
