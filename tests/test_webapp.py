@@ -186,6 +186,222 @@ def test_devices_inventory_paginates(seeded, client):
             session.commit()
 
 
+def test_devices_inventory_search(seeded, client):
+    prefix = "inv-search-"
+    with SessionLocal() as session:
+        session.add_all([
+            Device(name=f"{prefix}alpha", mgmt_ip="198.51.100.71", platform="ios",
+                   model="C2960X-24TS-L", serial="FOCSRCH0001", site="NorthDC", source="manual"),
+            Device(name=f"{prefix}beta", mgmt_ip="198.51.100.72", platform="ios",
+                   model="C9200L-24T-4X", serial="FOCSRCH0002", site="SouthDC", source="manual"),
+        ])
+        session.commit()
+    try:
+        # Case-insensitive substring across name, IP, model, serial, and site.
+        for term, expect, hide in (
+            ("INV-SEARCH-ALPHA", prefix + "alpha", prefix + "beta"),
+            ("198.51.100.72", prefix + "beta", prefix + "alpha"),
+            ("c9200l-24t", prefix + "beta", prefix + "alpha"),
+            ("focsrch0001", prefix + "alpha", prefix + "beta"),
+            ("southdc", prefix + "beta", prefix + "alpha"),
+        ):
+            r = client.get("/devices", params={"q": term})
+            assert r.status_code == 200, term
+            assert r.text.count('data-device-id="') == 1, term
+            assert expect in r.text and hide not in r.text, term
+            assert 'aria-label="Search devices"' in r.text
+            assert f'value="{term}"' in r.text
+            assert "of 1 device matching" in r.text
+            # Filter survives a sort-header click.
+            assert f"q={term.lower()}" in r.text.lower()
+
+        # LIKE wildcards are literal, not patterns that match the whole table.
+        r = client.get("/devices", params={"q": "%"})
+        assert r.status_code == 200
+        assert r.text.count('data-device-id="') == 0
+        assert "No devices match “%”." in r.text
+        assert "clear the search" in r.text
+
+        # Clearing the search returns the unfiltered inventory.
+        r = client.get("/devices")
+        assert r.status_code == 200
+        assert prefix + "alpha" in r.text and prefix + "beta" in r.text
+        assert "matching" not in r.text
+    finally:
+        with SessionLocal() as session:
+            session.query(Device).filter(
+                Device.name.like(f"{prefix}%")
+            ).delete(synchronize_session=False)
+            session.commit()
+
+
+def test_devices_inventory_search_paginates(seeded, client):
+    prefix = "inv-search-pg-"
+    marker = "inv-search-pg"
+    with SessionLocal() as session:
+        for i in range(55):
+            session.add(Device(
+                name=f"{prefix}{i:02d}", mgmt_ip=f"198.51.100.{101 + i}",
+                platform="ios", source="manual",
+            ))
+        session.commit()
+    try:
+        r1 = client.get("/devices", params={"q": marker, "per_page": 50, "page": 1})
+        assert r1.status_code == 200
+        assert r1.text.count('data-device-id="') == 50
+        assert "Showing 1–50 of 55 devices matching" in r1.text
+        assert 'rel="next"' in r1.text
+        assert f"q={marker}" in r1.text
+        assert f'name="q" value="{marker}"' in r1.text
+
+        r2 = client.get("/devices", params={"q": marker, "per_page": 50, "page": 2})
+        assert r2.status_code == 200
+        assert r2.text.count('data-device-id="') == 5
+        assert "Page 2 of 2" in r2.text
+        assert 'rel="prev"' in r2.text
+        assert f"q={marker}" in r2.text
+    finally:
+        with SessionLocal() as session:
+            session.query(Device).filter(
+                Device.name.like(f"{prefix}%")
+            ).delete(synchronize_session=False)
+            session.commit()
+
+
+def test_devices_inventory_gmail_search_operators(seeded, client):
+    from datetime import timedelta
+
+    from openlms.db import utcnow
+
+    prefix = "inv-gs-"
+    now = utcnow()
+    with SessionLocal() as session:
+        session.add_all([
+            Device(
+                name=f"{prefix}core", mgmt_ip="198.51.100.81", platform="ios-xe",
+                model="C9200L-24T-4G", serial="FOCGS0001",
+                os_version="17.3.4", role="core", site="North DC",
+                location="Rack A", state="managed", status="up",
+                source="manual", consecutive_failures=0,
+                last_backup=now - timedelta(days=1),
+            ),
+            Device(
+                name=f"{prefix}edge", mgmt_ip="198.51.100.82", platform="ios",
+                model="C2960X-24TS-L", serial=None, os_version="15.2(7)E3",
+                role="edge", site="South DC", location="Rack B",
+                state="managed", status="down", source="range_scan",
+                consecutive_failures=4, last_backup=None,
+            ),
+            Device(
+                name=f"{prefix}fw", mgmt_ip="198.51.100.83", platform="asa",
+                model=None, serial="FOCGS0003", os_version=None,
+                role="firewall", site=None, location=None, state="managed",
+                status="up", source="manual", consecutive_failures=0,
+                last_backup=now - timedelta(days=40),
+            ),
+        ])
+        session.commit()
+
+    def get(q):
+        r = client.get("/devices", params={"q": q})
+        assert r.status_code == 200, q
+        return r
+
+    def count(r):
+        return r.text.count('data-device-id="')
+
+    try:
+        # Field filter, plus the query is kept raw in the box and encoded in
+        # sort/header links so the operator survives navigation.
+        r = get("model:C9200L")
+        assert count(r) == 1
+        assert prefix + "core" in r.text and prefix + "edge" not in r.text
+        assert "of 1 device matching" in r.text
+        assert 'value="model:C9200L"' in r.text
+        assert "q=model%3ac9200l" in r.text.lower()
+        assert 'class="gs-warnings"' not in r.text
+
+        # OR inside a group.
+        r = get(f"{prefix} (role:firewall OR role:core)")
+        assert count(r) == 2
+        assert prefix + "core" in r.text and prefix + "fw" in r.text
+        assert prefix + "edge" not in r.text
+
+        # Negated quoted field value; a device with NULL site is kept because
+        # it does not match "South DC".
+        r = get(f'{prefix} -site:"South DC"')
+        assert count(r) == 2
+        assert prefix + "core" in r.text and prefix + "fw" in r.text
+
+        # Negated group combining status and site.
+        r = get(f'{prefix} -(status:down OR site:"South DC")')
+        assert count(r) == 2
+        assert prefix + "edge" not in r.text
+
+        # Quoted phrase.
+        r = get(f'{prefix} "North DC"')
+        assert count(r) == 1
+        assert prefix + "core" in r.text
+
+        # is: / has: predicates.
+        r = get(f"{prefix} is:down")
+        assert count(r) == 1 and prefix + "edge" in r.text
+        r = get(f"{prefix} is:failing")
+        assert count(r) == 1 and prefix + "edge" in r.text
+        r = get(f"{prefix} has:serial")
+        assert count(r) == 2
+        assert prefix + "core" in r.text and prefix + "fw" in r.text
+        r = get(f"{prefix} -has:serial")
+        assert count(r) == 1 and prefix + "edge" in r.text
+
+        # Date operators on last_backup.
+        r = get(f"{prefix} newer_than:7d")
+        assert count(r) == 1 and prefix + "core" in r.text
+        r = get(f"{prefix} older_than:30d")
+        assert count(r) == 1 and prefix + "fw" in r.text
+        r = get(f"{prefix} after:2000-01-01")
+        assert count(r) == 2
+        assert prefix + "edge" not in r.text
+        r = get(f"{prefix} before:2000-01-01")
+        assert count(r) == 0
+        assert "No devices match" in r.text
+
+        # Unknown keyword:value is literal text (Gmail behaviour): no warning,
+        # just no matches. LIKE wildcards stay literal too.
+        r = get(f"{prefix} bogus:value")
+        assert count(r) == 0
+        assert 'class="gs-warnings"' not in r.text
+        r = get(f"{prefix} %")
+        assert count(r) == 0
+
+        # Invalid recognised filters show a note and match no devices.
+        r = get(f"{prefix} is:bogus")
+        assert count(r) == 0
+        assert 'class="gs-warnings"' in r.text
+        assert "Unknown is: filter" in r.text
+        assert "No devices match" in r.text
+        r = get(f"{prefix} after:2026-13-40")
+        assert count(r) == 0
+        assert "Invalid date in after" in r.text
+        r = get(f"{prefix} has:nope")
+        assert count(r) == 0
+        assert "Unknown has: filter" in r.text
+
+        # Malformed syntax warns but recovers and still shows matches.
+        r = get(f"({prefix}core")
+        assert count(r) == 1
+        assert "Missing closing parenthesis" in r.text
+        r = get(f"{prefix} name:")
+        assert count(r) == 0
+        assert "Missing value after" in r.text
+    finally:
+        with SessionLocal() as session:
+            session.query(Device).filter(
+                Device.name.like(f"{prefix}%")
+            ).delete(synchronize_session=False)
+            session.commit()
+
+
 def test_alerts_page_tiles_and_filters(seeded, client):
     from openlms.services.syslog import ingest_line
     ingest_line(

@@ -24,6 +24,7 @@ from ..security import verify_password, password_needs_rehash
 from ..services import alerts as alertsvc
 from ..services import backup, compliance, discovery, reports, topology
 from ..services import board
+from ..services.device_search import build_device_search
 from ..services.jobs import run_job, scheduler
 from ..drivers.base import parse_speed_mbps
 from .app import templates, current_user, login_required, HTTPExceptionRedirect
@@ -749,7 +750,7 @@ DEVICE_PAGE_SIZES = (50, 100)
 
 @router.get("/devices", response_class=HTMLResponse)
 def devices_page(request: Request, sort: str = "name", order: str = "asc",
-                 page: int = 1, per_page: int = 50):
+                 page: int = 1, per_page: int = 50, q: str = ""):
     user = login_required(request)
     sort_columns = {
         "name": Device.name,
@@ -764,9 +765,14 @@ def devices_page(request: Request, sort: str = "name", order: str = "asc",
     order = "desc" if order == "desc" else "asc"
     per_page = per_page if per_page in DEVICE_PAGE_SIZES else DEVICE_PAGE_SIZES[0]
     page = max(page, 1)
+    q = q.strip()
 
     with SessionLocal() as session:
-        total = session.query(Device).count()
+        search = build_device_search(q)
+        query = session.query(Device)
+        if search.clause is not None:
+            query = query.filter(search.clause)
+        total = query.count()
         pages = max(1, (total + per_page - 1) // per_page)
         page = min(page, pages)
 
@@ -775,7 +781,7 @@ def devices_page(request: Request, sort: str = "name", order: str = "asc",
             sort_col = sort_col.desc()
         # Device.id keeps equal sort keys stable across page boundaries.
         devices = (
-            session.query(Device)
+            query
             .order_by(sort_col, Device.id)
             .offset((page - 1) * per_page)
             .limit(per_page)
@@ -789,6 +795,7 @@ def devices_page(request: Request, sort: str = "name", order: str = "asc",
             "page": page, "pages": pages, "per_page": per_page,
             "page_sizes": DEVICE_PAGE_SIZES, "total": total,
             "range_start": start, "range_end": end,
+            "q": q, "search_warnings": search.warnings,
         }, user)
 
 
